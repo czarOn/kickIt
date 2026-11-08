@@ -11,4 +11,6 @@ perspective.jpg
 frames*.csv
 kicks*.json
 recordings/
+movies/
 pose-landmarks*.json
+trainer-reference.js

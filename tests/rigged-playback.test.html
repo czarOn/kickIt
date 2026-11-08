@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rigged avatar contract tests</title>
+<pre id="result">Running...</pre>
+<script src="../rigged-playback.js"></script>
+<script>
+  (() => {
+    const assert = (value, message) => { if (!value) throw new Error(message); };
+    const data = { format: "kickit-bone-animation", version: 1, axes: "gltf-right-handed-y-up",
+      quaternionOrder: "xyzw", glbTimeOffsetSeconds: 0, rigNodes: ["Hips"], clips: [{ name: "clip", startTimeSeconds: 0, endTimeSeconds: 0 }],
+      restTransforms: { Hips: { position: [0, 1, 0], rotation: [0, 0, 0, 1], parent: null } },
+      frames: [
+        { timeSeconds: 0, valid: true, bones: { Hips: { rotation: [0, 0, 0, 1], position: [0, 1, 0] } } },
+        { timeSeconds: .1, valid: false, bones: {} }
+      ] };
+    const rejected = candidate => { try { KickitRigged.validate(candidate); return false; } catch { return true; } };
+    try {
+      assert(KickitRigged.validate(data) === data, "valid contract rejected");
+      assert(rejected({ ...data, quaternionOrder: "wxyz" }), "wrong quaternion order accepted");
+      assert(rejected({ ...data, rigNodes: ["Hips", "Hips"] }), "duplicate bones accepted");
+      assert(rejected({ ...data, restTransforms: {} }), "missing rest transforms accepted");
+      assert(rejected({ ...data, restTransforms: { Hips: { ...data.restTransforms.Hips, parent: "Hips" } } }), "cyclic hierarchy accepted");
+      assert(rejected({ ...data, clips: [] }), "empty clips accepted");
+      assert(rejected({ ...data, clips: [{ name: "bridge", startTimeSeconds: 0, endTimeSeconds: .1 }] }), "gap bridge accepted");
+      assert(rejected({ ...data, frames: [null] }), "null frame accepted");
+      assert(rejected({ ...data, frames: [{ timeSeconds: 0, valid: true, bones: {} }] }), "incomplete pose accepted");
+      assert(rejected({ ...data, frames: [{ timeSeconds: 0, valid: true, bones: { Hips: { rotation: [0, 0, 0, 2] } } }] }), "nonunit quaternion accepted");
+      document.querySelector("#result").textContent = "PASS";
+    } catch (error) {
+      document.querySelector("#result").textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>

@@ -1,0 +1,12 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "KickIt LAN upload server",
+			"type": "shell",
+			"command": "umask 077; DOTNET_CLI_TELEMETRY_OPTOUT=1 \"$HOME/.kickit-dotnet/dotnet\" run --project local-server/KickItLocalServer.csproj -- \"$(ipconfig getifaddr en0)\"",
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

@@ -1,0 +1,186 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Camera timing synchronization tests</title>
+<pre id="result">Running...</pre>
+<script src="../camera-sync.js"></script>
+<script>
+  (async () => {
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const clients = [];
+    const timeoutDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
+    try {
+      Object.defineProperty(AbortSignal, "timeout", { configurable: true, value: undefined });
+      let completedSignal;
+      const completed = await KickitSync.withTimeout(async signal => { completedSignal = signal; return "completed"; }, 20);
+      assert(completed === "completed", "timeout helper lost the successful result");
+      await new Promise(resolve => setTimeout(resolve, 40));
+      assert(!completedSignal.aborted, "successful request left its timeout timer running");
+      let expired = false;
+      try {
+        await KickitSync.withTimeout(signal => new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("Timed out", "AbortError")), { once: true });
+        }), 20);
+      } catch (error) { expired = error.name === "AbortError"; }
+      assert(expired, "timeout did not abort without AbortSignal.timeout");
+      const home = new KickitSync.CameraSync({ canCapture: () => false });
+      let codeError = "";
+      try { await home.join(""); } catch (error) { codeError = error.message; }
+      assert(codeError.includes("six-digit"), "default mode accepted empty code");
+      home.allowCodeFreeCapture = true;
+      try { await home.join(""); } catch (error) { codeError = error.message; }
+      assert(codeError.includes("live camera"), "home mode did not pass code validation");
+      const clock = new KickitSync.ClockEstimate();
+      clock.add(0, 100, 1050);
+      clock.add(100, 110, 1105);
+      clock.add(200, 220, 1210);
+      assert(clock.best.offsetMs === 1000 && clock.uncertaintyMs === 5, "lowest-RTT midpoint estimate incorrect");
+      assert(clock.ready(220) && !clock.ready(6000), "clock freshness not enforced");
+      clock.add(2400, 2430, 3415);
+      assert(clock.ready(2430), "fresh signals rejected because the best sample is more than two seconds old");
+      let invalid = false;
+      try { clock.add(20, 10, 100); } catch { invalid = true; }
+      assert(invalid, "invalid signal accepted");
+      const slow = new KickitSync.ClockEstimate();
+      for (let i = 0; i < 3; i++) slow.add(i * 300, i * 300 + 250, 1000 + i * 300);
+      assert(!slow.ready(850), "high-uncertainty clock accepted");
+
+      const session = "shared-session";
+      const cameraIds = ["camera-a", "camera-b", "camera-c"];
+      const starts = [], stops = [];
+      let now = 500;
+      const snapshot = (id, revision = 1, stopTimeMs = 124000) => ({
+        clockId: "server-clock", participantId: id, serverTimeMs: now + 1000,
+        sessionId: session, startTimeMs: 4000, stopTimeMs, revision,
+        cameras: cameraIds.map((participantId) => ({ participantId, ready: true })), participants: cameraIds
+      });
+      for (const id of cameraIds) {
+        const bias = id === "camera-b" ? 150000 : id === "camera-c" ? -50000 : 0;
+        const localNow = now + bias;
+        const client = new KickitSync.CameraSync({
+          now: () => now + bias, canCapture: () => true,
+          onStart: (start, metadata) => starts.push({ id, start, metadata }),
+          onStop: (reason) => stops.push({ id, reason }), onChange: () => {},
+          request: async () => ({ ok: true, status: 204 })
+        });
+        clients.push(client);
+        client.joined = true;
+        client.participantId = id;
+        for (let i = 0; i < 3; i++) client.clock.add(localNow - 30 + i * 10, localNow - 20 + i * 10, now - 25 + i * 10 + 1000);
+        client.accept({ data: snapshot(id), sent: localNow - 10, received: localNow });
+      }
+      assert(starts.length === 0 && clients.every((client) => client.phase === "scheduled"), "capture started before deadline");
+      now = 2000;
+      for (const client of clients) client.accept({ data: snapshot(client.participantId), sent: client.now() - 10, received: client.now() });
+      now = 3000;
+      clients.forEach((client) => client.tick());
+      assert(starts.length === 3 && starts[0].start === 3 && starts[1].start === 153 && starts[2].start === -47,
+        "independent camera clocks did not map to the same server start");
+      assert(starts[0].metadata.sessionId === starts[1].metadata.sessionId, "session IDs differ");
+      now = 3200;
+      const marker = { sourceParticipantId: "camera-a", firstTimeMs: 4000, secondTimeMs: 4180, uncertaintyMs: 5 };
+      for (const client of clients) {
+        client.accept({ data: { ...snapshot(client.participantId), sequenceClap: marker },
+          sent: client.now() - 10, received: client.now() });
+        assert(client.metadata.sequenceEvents[0].timeSeconds === .18 &&
+          client.metadata.sequenceEvents[0].firstTimeSeconds === 0, "Clap time used device clock/request arrival");
+        client.accept({ data: snapshot(client.participantId), sent: client.now() - 10, received: client.now() });
+        assert(client.metadata.sequenceEvents.length === 1, "Old poll erased sequence marker");
+      }
+      now = 3200;
+      for (const client of clients) {
+        client.accept({ data: snapshot(client.participantId, 2, 4500), sent: client.now() - 10, received: client.now() });
+        client.accept({ data: snapshot(client.participantId, 1), sent: client.now() - 10, received: client.now() });
+        assert(client.schedule.stopTimeMs === 4500, "old poll response overwrote newer stop");
+      }
+      now = 3500;
+      clients.forEach((client) => client.tick());
+      assert(stops.length === 3 && stops.every((entry) => entry.reason === "shared-stop"), "shared stop was not applied");
+      assert(clients.every((client) => client.joined && !client.schedule), "stopped cameras left the group");
+      assert(starts.every((entry) => entry.metadata.stopReason === "shared-stop" && entry.metadata.signals.length >= 4),
+        "export metadata missing timing signals or stop reason");
+      assert(starts[0].metadata.actualStopTimeUnixMs === starts[1].metadata.actualStopTimeUnixMs,
+        "different camera clocks produced different shared stop times");
+
+      const makeClient = (id) => {
+        const client = new KickitSync.CameraSync({ now: () => now, canCapture: () => true,
+          onStart: () => { throw new Error("Unexpected late/cancelled start"); }, onStop: () => {}, onChange: () => {},
+          request: async () => ({ ok: true, status: 204 }) });
+        clients.push(client);
+        client.joined = true;
+        client.participantId = id;
+        for (let i = 0; i < 3; i++) client.clock.add(now - 30 + i * 10, now - 20 + i * 10, now - 25 + i * 10 + 1000);
+        return client;
+      };
+      now = 500;
+      const cancelled = makeClient("camera-a");
+      cancelled.accept({ data: snapshot("camera-a", 2, 1500), sent: now - 10, received: now });
+      assert(cancelled.joined && !cancelled.schedule, "cancelled countdown did not return to joined waiting state");
+      const late = makeClient("camera-a");
+      late.accept({ data: snapshot("camera-a"), sent: now - 10, received: now });
+      now = 3300;
+      late.lastSignal = now;
+      late.tick();
+      assert(!late.joined && late.error.includes("Missed"), "late start was silently accepted");
+      now = 500;
+      const disconnected = makeClient("camera-a");
+      disconnected.accept({ data: snapshot("camera-a"), sent: now - 10, received: now });
+      now = 2501;
+      disconnected.tick();
+      assert(disconnected.joined && disconnected.error.includes("interrupted"), "stale timing connection did not retain membership and warn");
+      now = 500;
+      const waiting = makeClient("camera-a");
+      waiting.lastSignal = now;
+      now = 3000;
+      waiting.tick();
+      assert(waiting.joined, "idle camera disconnected after the active-capture two-second deadline");
+      now = 10501;
+      waiting.tick();
+      assert(waiting.joined && waiting.error.includes("interrupted"), "idle connection loss did not retain membership and warn");
+      const timeout = new KickitSync.CameraSync({ now: () => 0, canCapture: () => true,
+        onStart: () => {}, onStop: () => {}, onChange: () => {},
+        request: async () => { throw new DOMException("timed out", "TimeoutError"); } });
+      await timeout.join("123456");
+      assert(!timeout.busy && timeout.error.includes("15 seconds"), "join timeout did not show actionable longer-deadline error");
+      const connected = [];
+      const makeJoiningClient = (id, delay) => {
+        const client = new KickitSync.CameraSync({ canCapture: () => true, onStart: () => {}, onStop: () => {}, onChange: () => {},
+          request: async (url, options) => {
+            if (url.endsWith("/leave")) return { ok: true, status: 204 };
+            if (url.endsWith("/participants") && delay) await new Promise((resolve, reject) => {
+              const timer = setTimeout(resolve, delay);
+              options.signal.addEventListener("abort", () => { clearTimeout(timer); reject(options.signal.reason); }, { once: true });
+            });
+            return { ok: true, status: 200, json: async () => ({
+              clockId: "server", participantId: id, serverTimeMs: performance.now() + 1000000, revision: 0,
+              sessionId: null, cameras: ["first", "second"].map(participantId => ({ participantId, ready: true })), participants: []
+            }) };
+          }
+        });
+        connected.push(client);
+        return client;
+      };
+      try {
+        const first = makeJoiningClient("first", 0);
+        const second = makeJoiningClient("second", 2500);
+        await first.join("123456");
+        await second.join("123456");
+        for (let sample = 0; sample < 3; sample++) {
+          await first.poll();
+          await second.poll();
+        }
+        assert(first.joined && second.joined && second.ready, "second camera taking more than two seconds to connect could not join");
+      } finally { connected.forEach(client => client.leave()); }
+      const signals = new KickitSync.ClockEstimate();
+      for (let i = 0; i < 100; i++) signals.add(i * 250, i * 250 + 10, i * 250 + 1000);
+      assert(signals.samples.length <= 24, "clock signal history unbounded");
+      document.getElementById("result").textContent = "PASS";
+    } catch (error) {
+      document.getElementById("result").textContent = `FAIL: ${error.message}`;
+      throw error;
+    } finally {
+      if (timeoutDescriptor) Object.defineProperty(AbortSignal, "timeout", timeoutDescriptor);
+      else delete AbortSignal.timeout;
+      clients.forEach((client) => client.leave());
+    }
+  })();
+</script>

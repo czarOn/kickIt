@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "armature": "Armature",
+  "prefix": "mixamorig:",
+  "bones": {
+    "hips": "Hips", "spine": "Spine", "chest": "Spine2", "head": "Head",
+    "left_upper_arm": "LeftArm", "left_forearm": "LeftForeArm", "left_hand": "LeftHand",
+    "right_upper_arm": "RightArm", "right_forearm": "RightForeArm", "right_hand": "RightHand",
+    "left_thigh": "LeftUpLeg", "left_shin": "LeftLeg", "left_foot": "LeftFoot",
+    "right_thigh": "RightUpLeg", "right_shin": "RightLeg", "right_foot": "RightFoot"
+  }
+}

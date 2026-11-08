@@ -3,12 +3,14 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
-if (args.Length != 1 || !IPAddress.TryParse(args[0], out var address) ||
+var homeCapture = args.Length == 2 && args[1] == "--home-capture";
+if (!(args.Length == 1 || homeCapture) || !IPAddress.TryParse(args[0], out var address) ||
     address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || IPAddress.IsLoopback(address))
 {
-    Console.Error.WriteLine("Usage: dotnet run -- <private IPv4 address>");
+    Console.Error.WriteLine("Usage: dotnet run -- <private IPv4 address> [--home-capture]");
     return;
 }
 
@@ -21,9 +23,12 @@ if (!(bytes[0] == 10 || bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31 || b
 
 var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
 var dataDirectory = Path.Combine(root, "poomse");
+var movieDirectory = Path.Combine(root, "movies");
+const long maxMovieBytes = 500_000_000;
 var configDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KickItLocalServer");
 Directory.CreateDirectory(configDirectory);
 Directory.CreateDirectory(dataDirectory);
+Directory.CreateDirectory(movieDirectory);
 var certificatePath = Path.Combine(configDirectory, "kickit-root.cer");
 var caPath = Path.Combine(configDirectory, "kickit-root.pfx");
 var secretPath = Path.Combine(configDirectory, "certificate-password.txt");
@@ -39,7 +44,9 @@ if (!File.Exists(caPath) && !File.Exists(secretPath))
     File.WriteAllText(secretPath, password);
     File.WriteAllBytes(caPath, newCa.Export(X509ContentType.Pfx, password));
 }
-using var ca = new X509Certificate2(caPath, File.ReadAllText(secretPath), X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
+var caKeyStorage = X509KeyStorageFlags.Exportable |
+    (OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
+using var ca = new X509Certificate2(caPath, File.ReadAllText(secretPath), caKeyStorage);
 if (ca.NotAfter.ToUniversalTime() <= DateTime.UtcNow.AddDays(2)) throw new InvalidOperationException("The local CA has expired or is about to expire.");
 File.WriteAllBytes(certificatePath, ca.Export(X509ContentType.Cert));
 using var serverKey = RSA.Create(2048);
@@ -59,6 +66,11 @@ var tokenPath = Path.Combine(configDirectory, "access-code.txt");
 File.WriteAllText(tokenPath, token);
 
 var builder = WebApplication.CreateBuilder(args: Array.Empty<string>());
+builder.Services.AddSingleton<ISyncCoordinator, SyncCoordinator>();
+var uploadCatalog = new UploadCatalog(movieDirectory, dataDirectory, Path.Combine(configDirectory, "upload-metadata"));
+var managementAccess = new ManagementAccess();
+builder.Services.AddSingleton(uploadCatalog);
+builder.Services.AddSingleton(managementAccess);
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 50 * 1024 * 1024;
@@ -69,13 +81,56 @@ app.Use(async (context, next) =>
 {
     context.Response.Headers.CacheControl = "no-store";
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    if (context.Request.Method == "POST")
+    if (context.Request.Path.StartsWithSegments("/api/sync") || context.Request.Path.StartsWithSegments("/api/manage") ||
+        context.Request.Method == "POST" && (context.Request.Path == "/api/recordings" || context.Request.Path == "/api/movies"))
+    {
+        var actual = Encoding.UTF8.GetBytes(context.Request.Headers["X-KickIt-Code"].ToString());
+        var expected = Encoding.UTF8.GetBytes(token);
+        var hasCode = actual.Length == expected.Length && CryptographicOperations.FixedTimeEquals(actual, expected);
+        var hasSession = context.Request.Path.StartsWithSegments("/api/manage") &&
+            context.Request.Path != "/api/manage/login" && managementAccess.ValidSession(context.Request.Cookies["KickItManagement"]);
+        var publicCapture = homeCapture && !context.Request.Path.StartsWithSegments("/api/manage");
+        if (!hasCode && !hasSession && !publicCapture)
+        {
+            await Results.Unauthorized().ExecuteAsync(context);
+            return;
+        }
+    }
+    if (context.Request.Method is "POST" or "DELETE")
     {
         var expectedOrigin = $"https://{address}:8443";
         if (context.Request.Headers.Origin != expectedOrigin)
         {
             context.Response.StatusCode = 403;
             return;
+        }
+        if (context.Request.Path.StartsWithSegments("/api/sync") || context.Request.Path.StartsWithSegments("/api/manage"))
+        {
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = 4096;
+        }
+        if (context.Request.Method == "POST" && (context.Request.Path == "/api/recordings" || context.Request.Path == "/api/movies"))
+        {
+            var deviceText = context.Request.Headers["X-KickIt-Device"].ToString();
+            if (deviceText.Length > 0 && (!Guid.TryParse(deviceText, out var deviceId) || deviceId == Guid.Empty))
+            {
+                await Results.BadRequest(new { error = "Invalid device ID." }).ExecuteAsync(context);
+                return;
+            }
+            var deviceName = Uri.UnescapeDataString(context.Request.Headers["X-KickIt-Device-Name"].ToString());
+            var originalName = Uri.UnescapeDataString(context.Request.Headers["X-KickIt-Filename"].ToString());
+            if (deviceName.Length > 60 || originalName.Length > 255 || deviceName.Any(char.IsControl) || originalName.Any(char.IsControl))
+            {
+                await Results.BadRequest(new { error = "Invalid device or original file name." }).ExecuteAsync(context);
+                return;
+            }
+            context.Items["UploadSource"] = new UploadSource(deviceText.Length > 0 ? Guid.Parse(deviceText) : null,
+                deviceName.Length > 0 ? deviceName : null, originalName.Length > 0 ? originalName : null);
+        }
+        if (context.Request.Path == "/api/movies")
+        {
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = maxMovieBytes;
         }
     }
     await next();
@@ -85,9 +140,18 @@ var files = new Dictionary<string, string>(StringComparer.Ordinal)
 {
     ["/"] = "index.html", ["/index.html"] = "index.html", ["/pose.html"] = "pose.html",
     ["/game.html"] = "game.html", ["/poomsae.html"] = "poomsae.html",
-    ["/motion-tracker.js"] = "motion-tracker.js", ["/poomsae.js"] = "poomsae.js"
+    ["/motion-tracker.js"] = "motion-tracker.js", ["/multiview.js"] = "multiview.js", ["/poomsae.js"] = "poomsae.js",
+    ["/rigged-playback.js"] = "rigged-playback.js",
+    ["/avatar-demo.js"] = "avatar-demo.js",
+    ["/trainer.html"] = "trainer.html", ["/trainer-core.js"] = "trainer-core.js",
+    ["/trainer.js"] = "trainer.js", ["/trainer-reference.js"] = "trainer-reference.js",
+    ["/upload.html"] = "local-server/upload.html", ["/camera-sync.js"] = "camera-sync.js",
+    ["/camera-device.js"] = "camera-device.js", ["/manage.html"] = "local-server/manage.html"
 };
-app.MapGet("/api/local-server", () => Results.Json(new { available = true }));
+app.MapSync();
+app.MapManagement();
+app.MapGet("/api/local-server", () => Results.Json(new { available = true, maxMovieBytes, captureRequiresCode = !homeCapture,
+    sequenceMarkerSupported = true }));
 app.MapGet("/{**path}", (HttpContext context) =>
 {
     var path = context.Request.Path.Value ?? "/";
@@ -97,11 +161,6 @@ app.MapGet("/{**path}", (HttpContext context) =>
 });
 app.MapPost("/api/recordings", async (HttpContext context) =>
 {
-    var provided = context.Request.Headers["X-KickIt-Code"].ToString();
-    var actual = Encoding.UTF8.GetBytes(provided);
-    var expected = Encoding.UTF8.GetBytes(token);
-    if (actual.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(actual, expected))
-        return Results.Unauthorized();
     if (!context.Request.HasJsonContentType()) return Results.BadRequest(new { error = "Expected JSON." });
     try
     {
@@ -110,7 +169,9 @@ app.MapPost("/api/recordings", async (HttpContext context) =>
         if (!ValidRecording(data)) return Results.BadRequest(new { error = "Invalid pose recording." });
         var name = $"pose-landmarks-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.json";
         var path = Path.Combine(dataDirectory, name);
-        var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
+        var temporaryPath = path + ".uploading";
+        if (context.Items["UploadSource"] is not UploadSource source) throw new InvalidOperationException("Upload attribution was not validated.");
+        var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
         try
         {
             await using (output)
@@ -118,10 +179,13 @@ app.MapPost("/api/recordings", async (HttpContext context) =>
                 await JsonSerializer.SerializeAsync(output, data, cancellationToken: context.RequestAborted);
                 await output.FlushAsync(context.RequestAborted);
             }
+            uploadCatalog.Complete(name, source);
         }
         catch
         {
             File.Delete(path);
+            File.Delete(temporaryPath);
+            File.Delete(Path.Combine(configDirectory, "upload-metadata", name + ".json"));
             throw;
         }
         return Results.Json(new { file = name });
@@ -132,11 +196,50 @@ app.MapPost("/api/recordings", async (HttpContext context) =>
     }
 });
 
+app.MapPost("/api/movies", async (HttpContext context) =>
+{
+    var length = context.Request.ContentLength;
+    if (length is null or <= 0) return Results.BadRequest(new { error = "A non-empty file with Content-Length is required." });
+    if (length > maxMovieBytes) return Results.Json(new { error = "Movies must be 500 MB or smaller." }, statusCode: 413);
+    if (context.Request.ContentType != "application/octet-stream")
+        return Results.BadRequest(new { error = "Expected a raw movie file." });
+    var extension = context.Request.Headers["X-KickIt-Extension"].ToString().ToLowerInvariant();
+    if (extension is not (".mov" or ".mp4" or ".m4v"))
+        return Results.BadRequest(new { error = "Choose a MOV, MP4 or M4V movie." });
+    var name = $"movie-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}{extension}";
+    var path = Path.Combine(movieDirectory, name);
+    var temporaryPath = path + ".uploading";
+    if (context.Items["UploadSource"] is not UploadSource source) throw new InvalidOperationException("Upload attribution was not validated.");
+    var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
+    try
+    {
+        await using (output)
+        {
+            await context.Request.Body.CopyToAsync(output, context.RequestAborted);
+            if (output.Length != length) throw new IOException("The uploaded movie length did not match Content-Length.");
+            await output.FlushAsync(context.RequestAborted);
+        }
+        uploadCatalog.Complete(name, source);
+    }
+    catch
+    {
+        File.Delete(path);
+        File.Delete(temporaryPath);
+        File.Delete(Path.Combine(configDirectory, "upload-metadata", name + ".json"));
+        throw;
+    }
+    return Results.Json(new { file = name });
+});
+
 Console.WriteLine($"Local analyzer: https://{address}:8443/pose.html");
+Console.WriteLine($"Movie uploads: https://{address}:8443/upload.html (500 MB per movie)");
+Console.WriteLine($"Device and upload management: https://{address}:8443/manage.html");
 Console.WriteLine($"Root certificate (install on each device): {certificatePath}");
 Console.WriteLine($"Certificate SHA-256: {Convert.ToHexString(SHA256.HashData(ca.RawData))}");
 Console.WriteLine($"Access code file: {tokenPath}");
+if (homeCapture) Console.WriteLine("HOME CAPTURE: LAN recording, synchronization and uploads need no code. Management/deletion still require authentication.");
 Console.WriteLine($"Recordings: {dataDirectory}");
+Console.WriteLine($"Movies: {movieDirectory}");
 await app.RunAsync();
 
 static bool ValidRecording(JsonElement root)
@@ -153,6 +256,30 @@ static bool ValidRecording(JsonElement root)
             t < 0 || t > 120 || t <= previous || !frame.TryGetProperty("landmarks", out var points) || !ValidPoints(points) ||
             !frame.TryGetProperty("worldLandmarks", out var world) || !ValidPoints(world)) return false;
         previous = t;
+    }
+    if (!ValidSequenceEvents(root)) return false;
+    if (root.TryGetProperty("synchronization", out var sync) && sync.ValueKind == JsonValueKind.Object &&
+        !ValidSequenceEvents(sync)) return false;
+    return true;
+}
+
+static bool ValidSequenceEvents(JsonElement owner)
+{
+    if (!owner.TryGetProperty("sequenceEvents", out var events)) return true;
+    if (events.ValueKind != JsonValueKind.Array || events.GetArrayLength() > 1) return false;
+    foreach (var marker in events.EnumerateArray())
+    {
+        if (marker.ValueKind != JsonValueKind.Object ||
+            !marker.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "double-clap" ||
+            !marker.TryGetProperty("sourceParticipantId", out var source) || source.ValueKind != JsonValueKind.String ||
+            source.GetString() is not { Length: > 0 and <= 64 }) return false;
+        var times = new double[3];
+        var keys = new[] { "firstTimeSeconds", "timeSeconds", "uncertaintyMs" };
+        for (var i = 0; i < keys.Length; i++)
+            if (!marker.TryGetProperty(keys[i], out var value) || value.ValueKind != JsonValueKind.Number ||
+                !value.TryGetDouble(out times[i]) || !double.IsFinite(times[i])) return false;
+        if (times[0] < 0 || times[1] > 120 || times[1] - times[0] < .18 - 1e-6 ||
+            times[1] - times[0] > 1.2 + 1e-6 || times[2] is < 0 or > 100) return false;
     }
     return true;
 }

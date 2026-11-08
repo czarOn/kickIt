@@ -1,0 +1,112 @@
+This script runs entirely inside Blender's Python environment (headless or through the scripting tab).
+It reads your camera-agnostic 3D JSON file, matches the frame rate, and hooks the calculated coordinates to an animation rig. To handle Taekwondo’s rapid traveling movements safely, this script uses Inverse Kinematics (IK) constraints coupled with a moving absolute Root (Hips) to preserve locked bone lengths and prevent mesh stretching.
+
+Setup Instructions inside Blender
+
+1. Rig your character model using standard conventions (e.g., Mixamo or a basic human armature).
+2. Ensure the legs and arms use an IK constraint structure, where an independent "Target" bone controls the placement of the hands and feet.
+3. Open Blender's Scripting Workspace, paste the code below, and update the paths to point to your model and your generated 3D JSON file.
+
+The Blender-Python IK Rig Driver Script
+
+python
+import bpy
+import json
+import os
+
+# ==========================================
+# 1. CONFIGURATION & MAPPING
+# ==========================================
+JSON_PATH = "C:/path/to/unified_poomsae_3d_points.json"  # Update to your actual file path
+ARMATURE_NAME = "Taekwondo_Rig"                          # The name of your character skeleton
+FPS = 60                                                 # Frame rate matching your recorded videos
+
+# Map your tracking JSON joint names to your actual Blender Rig Bone Names
+# Note: Hands and feet should map to your IK target bones, NOT the actual arm/leg bones.
+BONE_MAPPING = {
+    "Hips": "Root_Hips",             # Absolute root translation bone
+    "RightWrist": "IK_Hand_R",        # Right hand IK driver bone
+    "LeftWrist": "IK_Hand_L",         # Left hand IK driver bone
+    "RightAnkle": "IK_Foot_R",        # Right foot IK driver bone
+    "LeftAnkle": "IK_Foot_L"          # Left foot IK driver bone
+}
+
+# Scale factor to bridge tracking unit space (meters) to your Blender scene world scale
+SCALE_FACTOR = 1.0 
+
+# ==========================================
+# 2. ANIMATION CORE RUNTIME
+# ==========================================
+def apply_3d_tracking_to_rig():
+    # Verify the JSON tracking file exists
+    if not os.path.exists(JSON_PATH):
+        print(f"Error: JSON file not found at {JSON_PATH}")
+        return
+        
+    with open(JSON_PATH, 'r') as f:
+        tracking_data = json.load(f)
+        
+    # Grab the target character skeleton in the active Blender scene
+    obj = bpy.data.objects.get(ARMATURE_NAME)
+    if not obj or obj.type != 'ARMATURE':
+        print(f"Error: Armature named '{ARMATURE_NAME}' not found.")
+        return
+
+    # Select the rig and force Blender into Pose Mode to manipulate bones programmatically
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode='POSE')
+    
+    # Configure project timeline frame rate settings
+    bpy.context.scene.render.fps = FPS
+    
+    print(f"Starting tracking injection onto {ARMATURE_NAME}...")
+
+    # Iterate chronologically through the frame records found in the JSON file
+    for frame_str, joints in tracking_data.items():
+        frame_idx = int(frame_str)
+        
+        # Set Blender's current active frame marker
+        bpy.context.scene.frame_set(frame_idx)
+        
+        # Parse through each mapped joint definition
+        for tracking_joint_name, blender_bone_name in BONE_MAPPING.items():
+            
+            # Skip if the current tracking frame didn't successfully triangulate this joint
+            if tracking_joint_name not in joints:
+                continue
+                
+            coord = joints[tracking_joint_name]
+            if coord is None or None in coord:
+                continue # Ignore blind spots smoothly (let Blender interpolate through this frame)
+                
+            # Extract absolute coordinates
+            x, y, z = coord
+            
+            # Fetch the specific bone object out of the pose collection
+            pose_bone = obj.pose.bones.get(blender_bone_name)
+            
+            if pose_bone:
+                # Apply scaled positions directly to the driving targets
+                # Multiply by SCALE_FACTOR to match physical tracking meters to internal world size
+                target_position = (x * SCALE_FACTOR, y * SCALE_FACTOR, z * SCALE_FACTOR)
+                
+                # Move the bone in absolute World Space (crucial for rapid traveling forms)
+                pose_bone.location = obj.matrix_world.inverted() @ bpy.types.mathutils.Vector(target_position)
+                
+                # Lock the location value down as a keyframe vector into the animation timeline
+                pose_bone.keyframe_insert(data_path="location", index=-1, frame=frame_idx)
+
+    # Return safety check back to standard Object Mode when processing finishes
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print(f"Successfully baked tracking keyframes. Ready for GLB export!")
+
+# Execute the driver engine
+if __name__ == "__main__":
+    apply_3d_tracking_to_rig()
+Używaj kodu z rozwagą.
+
+Why this Approach Works for Taekwondo Traveling
+
+1. No Spatial Stretch: Because your IK_Foot_R and IK_Foot_L bones are driven by absolute world coordinates, your avatar will step, jump, and travel across the mat exactly like the athlete. Since your actual mesh limbs are driven by Blender's calculation engine, the legs will bend organically and never detach or stretch if a camera coordinate jitters outward.
+2. Blind Spot Interpolation: If your 3-camera setup loses a joint for 5 frames due to an intense spin kick, the triangulation code sets those frames to None. This script automatically skips writing keyframes for those frames, allowing Blender’s native Bezier curve interpolation to smoothly bridge the gap so the motion remains fluid.
+3. GLB Export Ready: Once this script finishes running, you can click File > Export > glTF 2.0 (.glb). Under the Animation export dropdown menu, check "Bake All Animations". Blender will automatically translate these absolute IK position targets into the exact local bone rotation vectors (Quaternions) your Babylon.js frontend needs.

@@ -1,0 +1,14 @@
+{
+  "format": "kickit-bone-animation",
+  "version": 1,
+  "axes": "gltf-right-handed-y-up",
+  "quaternionOrder": "xyzw",
+  "glbTimeOffsetSeconds": 0.05,
+  "rigNodes": ["mixamorig:Hips"],
+  "restTransforms": {"mixamorig:Hips": {"parent": null, "position": [0, 1, 0], "rotation": [0, 0, 0, 1]}},
+  "clips": [{"name": "illustrative-pose", "startTimeSeconds": 0, "endTimeSeconds": 0}],
+  "frames": [
+    {"timeSeconds": 0, "valid": true, "bones": {"mixamorig:Hips": {"rotation": [0, 0, 0, 1], "position": [0, 1, 0]}}},
+    {"timeSeconds": 0.05, "valid": false, "bones": {}}
+  ]
+}

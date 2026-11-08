@@ -15,10 +15,29 @@
   function validate(data, options = {}) {
     if (!data || data.format !== "kickit-pose-landmarks" || data.version !== 1 ||
         !Array.isArray(data.frames) || data.frames.length < 2 || data.frames.length > MAX_FRAMES) return false;
+    if (!validEvents(data.sequenceEvents) || !validEvents(data.synchronization?.sequenceEvents)) return false;
     return data.frames.every((frame, i) => frame &&
       Number.isFinite(frame.timeSeconds) && frame.timeSeconds >= 0 && frame.timeSeconds <= MAX_SECONDS &&
       (i === 0 || frame.timeSeconds > data.frames[i - 1].timeSeconds) &&
       validPoints(frame.landmarks) && (!options.requireWorld || validPoints(frame.worldLandmarks)));
+  }
+
+  function validEvents(events) {
+    return events === undefined || Array.isArray(events) && events.length <= 1 && events.every(event =>
+      event && event.type === "double-clap" && Number.isFinite(event.firstTimeSeconds) &&
+      Number.isFinite(event.timeSeconds) && event.firstTimeSeconds >= 0 && event.timeSeconds <= MAX_SECONDS &&
+      event.timeSeconds - event.firstTimeSeconds >= .18 - 1e-6 && event.timeSeconds - event.firstTimeSeconds <= 1.2 + 1e-6 &&
+      Number.isFinite(event.uncertaintyMs) && event.uncertaintyMs >= 0 && event.uncertaintyMs <= 100 &&
+      typeof event.sourceParticipantId === "string" && event.sourceParticipantId.length > 0 && event.sourceParticipantId.length <= 64);
+  }
+
+  function sequenceEvents(recording) {
+    if (!validEvents(recording.sequenceEvents) || !validEvents(recording.synchronization?.sequenceEvents))
+      throw new Error("Invalid double-clap event metadata.");
+    const direct = recording.sequenceEvents || [], shared = recording.synchronization?.sequenceEvents || [];
+    if (direct.length && shared.length && JSON.stringify(direct) !== JSON.stringify(shared))
+      throw new Error("Conflicting local and shared double-clap events.");
+    return shared.length ? shared : direct;
   }
 
   function frameIndex(frames, time) {
@@ -57,5 +76,23 @@
     }, gap: false };
   }
 
-  root.KickitMotion = Object.freeze({ MAX_FILE_BYTES, validate, frameIndex, sample });
+  function synchronizedOffsets(recordings) {
+    if (recordings.length < 2) return null;
+    const metadata = recordings.map((recording) => recording.synchronization);
+    const first = metadata[0];
+    if (!first || typeof first.sessionId !== "string" || !first.sessionId ||
+        typeof first.clockId !== "string" || !first.clockId || !Number.isFinite(first.startTimeUnixMs)) return null;
+    const participants = new Set();
+    for (const sync of metadata) {
+      if (!sync || sync.sessionId !== first.sessionId || sync.clockId !== first.clockId ||
+          !Number.isFinite(sync.startTimeUnixMs) || Math.abs(sync.startTimeUnixMs - first.startTimeUnixMs) > 1 ||
+          typeof sync.participantId !== "string" || !sync.participantId || participants.has(sync.participantId)) return null;
+      participants.add(sync.participantId);
+    }
+    const earliestStart = Math.min(...metadata.map((sync) => sync.startTimeUnixMs));
+    return recordings.map((recording) => (recording.synchronization.startTimeUnixMs - earliestStart) / 1000 +
+      recording.frames[0].timeSeconds);
+  }
+
+  root.KickitMotion = Object.freeze({ MAX_FILE_BYTES, validate, frameIndex, sample, synchronizedOffsets, sequenceEvents });
 })(globalThis);

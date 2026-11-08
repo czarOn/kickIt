@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kickit-pipeline"
+version = "0.1.0"
+description = "Calibrated camera-agnostic pose reconstruction and Blender handoff"
+requires-python = ">=3.9"
+dependencies = [
+  "numpy>=1.26,<3",
+  "scipy>=1.11,<2",
+  "opencv-contrib-python>=4.8,<4.12",
+]
+
+[project.optional-dependencies]
+video = ["av>=12,<17", "mediapipe>=0.10.14,<0.10.15"]
+test = ["pytest>=8,<9", "jsonschema>=4.18,<5"]
+
+[project.scripts]
+kickit-pipeline = "kickit_pipeline.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

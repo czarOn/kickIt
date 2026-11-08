@@ -34,19 +34,48 @@
       <select id="language"><option value="en">🇬🇧 English</option><option value="pl">🇵🇱 Polski</option><option value="ko">🇰🇷 한국어</option></select>
     </label>
   </header>
-  <p><a href="game.html" data-i18n="game">← Sparring game</a> · <a href="pose.html" data-i18n="analyzer">Camera analyzer</a></p>
+  <p><a href="game.html" data-i18n="game">← Sparring game</a> · <a href="pose.html" data-i18n="analyzer">Camera analyzer</a> · <a href="trainer.html" data-i18n="trainer">Interactive Poomsae coach</a></p>
   <p data-i18n="intro">Load a pose-landmarks JSON file exported from the camera analyzer. Files remain on your device.</p>
+  <div id="serverLoad" hidden>
+    <div class="row"><label for="serverCode" data-i18n="serverCode">Local server access code:</label>
+      <input id="serverCode" type="password" inputmode="numeric" autocomplete="off">
+      <button id="loadLatest" data-i18n="loadLatest">Load latest three recordings</button></div>
+    <p id="serverStatus" role="status"></p>
+  </div>
   <div class="row"><label for="file" data-i18n="file">Camera A points JSON:</label><input id="file" type="file" accept=".json,application/json"></div>
   <div class="row"><label for="file2" data-i18n="file2">Camera B points JSON (optional):</label><input id="file2" type="file" accept=".json,application/json"></div>
+  <div class="row"><label for="file3" data-i18n="file3">Camera C points JSON (optional):</label><input id="file3" type="file" accept=".json,application/json"></div>
+  <div class="row"><label><input id="avatarDemo" type="checkbox" checked> <span data-i18n="avatarDemo">Load synthetic avatar demo (0.55 s, not your recording)</span></label></div>
+  <p class="note" data-i18n="demoHelp">The demo includes its model and animation. No recording or file selection is needed. It does not animate your camera recordings.</p>
+  <details>
+    <summary data-i18n="customRig">Advanced: load your own avatar and animation</summary>
+    <div class="row"><label for="rigFile" data-i18n="rigFile">Rigged avatar GLB:</label><input id="rigFile" type="file" accept=".glb" aria-describedby="rigImportHelp"></div>
+    <div class="row"><label for="boneFile" data-i18n="boneFile">Bone animation JSON (optional):</label><input id="boneFile" type="file" accept=".json,application/json" disabled aria-describedby="rigImportHelp rigAvailability"></div>
+    <p id="rigImportHelp" class="note" data-i18n="rigImportHelp">GLB is the 3D model with a skeleton; it may include animation. Bone JSON supplies rotations for that exact skeleton, not raw camera points. Load GLB first. Both are optional when using the demo.</p>
+  </details>
+  <p id="rigAvailability" class="note" role="status"></p>
+  <div class="row"><label for="rigMode" data-i18n="rigMode">Rig playback</label>
+    <select id="rigMode" disabled aria-describedby="rigModeHelp"><option value="baked" data-i18n="rigBaked">Baked GLB</option><option value="quaternion" data-i18n="rigQuaternion">Bone quaternions</option></select></div>
+  <p id="rigModeHelp" class="note" data-i18n="rigModeHelp">For the rigged-avatar view only: play animation embedded in GLB or use loaded bone JSON. With the demo, both reproduce the same test.</p>
   <div class="row" id="viewRow" hidden><label for="view" data-i18n="view">View</label>
-    <select id="view"><option value="viewFused" data-i18n="viewFused">Fused (A+B)</option><option value="viewBoth" data-i18n="viewBoth">A and B side by side</option><option value="viewA" data-i18n="viewA">Camera A only</option><option value="viewB" data-i18n="viewB">Camera B only</option></select>
+    <select id="view"><option value="viewFused" data-i18n="viewFused">Fused cameras</option><option value="viewBoth" data-i18n="viewBoth">Cameras side by side</option><option value="viewA" data-i18n="viewA">Camera A only</option><option value="viewB" data-i18n="viewB">Camera B only</option><option value="viewC" data-i18n="viewC">Camera C only</option><option value="viewRigged" data-i18n="viewRigged" disabled>Rigged avatar</option></select>
     <output id="syncInfo"></output></div>
+  <p class="note" data-i18n="viewHelp">View chooses what to display: individual camera points, side-by-side comparison, approximate camera fusion, or the loaded rig/demo. Front/Back below changes the viewing angle, not the data source.</p>
+  <p id="recordingInfo" class="note"></p>
+  <p id="currentCoverage" class="note" role="status"></p>
   <p id="status" role="status"></p>
   <div class="viewer"><canvas id="canvas" tabindex="0" data-i18n-aria="canvas" aria-label="3D Poomsae avatar"></canvas></div>
+  <div class="row controls">
+    <span data-i18n="viewpoint">Viewing angle:</span>
+    <button id="cameraFront" disabled data-i18n="cameraFront">Front</button>
+    <button id="cameraBack" disabled data-i18n="cameraBack">Back</button>
+    <span class="note" data-i18n="viewpointNote">Opposite fixed viewpoints, not mirroring. Drag to rotate freely; the athlete may turn during the form.</span>
+  </div>
   <div class="row controls">
     <button id="play" disabled data-i18n="play">Play</button>
     <button id="pause" disabled data-i18n="pause">Pause</button>
     <button id="restart" disabled data-i18n="restart">Restart</button>
+    <button id="exportFused" disabled data-i18n="exportFused">Export fused points JSON</button>
     <label for="seek" data-i18n="seek">Position</label>
     <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
     <output id="time">0.0 / 0.0 s</output>
@@ -59,6 +88,9 @@
 <script src="motion-tracker.js"></script>
 <script src="multiview.js"></script>
 <script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script src="rigged-playback.js"></script>
+<script src="avatar-demo.js"></script>
 <script src="poomsae.js"></script>
 </body>
 </html>

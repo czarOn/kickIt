@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Shared camera fusion tests</title>
+<pre id="result">Running…</pre>
+<script src="../motion-tracker.js"></script>
+<script src="../multiview.js"></script>
+<script>
+  (() => {
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const makeRecording = (id, delay, special = false) => {
+      const frames = [];
+      for (let i = 0; i <= 240; i++) {
+        const timeSeconds = i / 20;
+        if (timeSeconds < delay || (timeSeconds >= 7 && timeSeconds <= 8)) continue;
+        const worldLandmarks = Array.from({ length: 33 }, (_, j) => ({
+          x: (j % 4 - 1.5) * .16 + (special && j === 17 ? .3 : 0),
+          y: (j % 7) * .1,
+          z: (j % 3 - 1) * .18,
+          visibility: 1
+        }));
+        const landmarks = worldLandmarks.map((p) => ({ ...p, x: p.x + .5, y: p.y + .1 }));
+        frames.push({ timeSeconds, landmarks, worldLandmarks });
+      }
+      return { format: "kickit-pose-landmarks", version: 1,
+        synchronization: { sessionId: "session", clockId: "clock", startTimeUnixMs: 100000, participantId: id },
+        frames };
+    };
+    try {
+      const recordings = [makeRecording("a", 0), makeRecording("b", 0), makeRecording("c", 2, true)];
+      const result = KickitFusion.fuseShared(recordings);
+      assert(result.frames && KickitMotion.validate({ format: "kickit-pose-landmarks", version: 1, frames: result.frames }, { requireWorld: true }), "invalid fused output");
+      assert(result.frames[20].sourceCount === 2, "delayed third camera filled before its first frame");
+      assert(result.frames[60].sourceCount === 3 && result.frames[60].jointSourceCounts[17] === 3, "three cameras did not contribute");
+      assert(result.frames[150].sourceCount === 0 && result.frames[150].worldLandmarks[23].visibility === 0, "missing frames were invented");
+      const exported = KickitFusion.sharedRecording(recordings, result);
+      assert(exported.fusion.participantIds.length === 3 && exported.fusion.sourceCounts[3] === result.counts[3] &&
+        KickitMotion.validate(exported, { requireWorld: true }), "invalid exported fusion or provenance");
+      const marker = { type: "double-clap", firstTimeSeconds: .5, timeSeconds: 1, uncertaintyMs: 10, sourceParticipantId: "a" };
+      recordings.forEach(recording => { recording.synchronization.sequenceEvents = [{ ...marker }]; });
+      const marked = KickitFusion.sharedRecording(recordings, result);
+      assert(marked.sequenceEvents[0].timeSeconds === 1 && marked.fusion.sequenceMarkerCameraCount === 3,
+        "Shared fusion dropped or shifted the clap timestamp");
+      recordings[2].synchronization.sequenceEvents = [];
+      assert(KickitFusion.sharedRecording(recordings, result).fusion.sequenceMarkerCameraCount === 2,
+        "Missing marker coverage hidden");
+      recordings[2].synchronization.sequenceEvents = [{ ...marker, timeSeconds: 1.1 }];
+      let conflict = false;
+      try { KickitFusion.sharedRecording(recordings, result); } catch { conflict = true; }
+      assert(conflict, "Conflicting clap timestamps silently fused");
+      recordings.forEach(recording => { delete recording.synchronization.sequenceEvents; });
+      const pair = KickitFusion.fuseShared(recordings.slice(0, 2));
+      const change = result.frames[60].worldLandmarks[17].x - pair.frames[60].worldLandmarks[17].x;
+      assert(Math.abs(change - .1) < .001, "third-camera joint did not affect the fused position");
+      const different = { ...recordings[2], synchronization: { ...recordings[2].synchronization, sessionId: "other" } };
+      assert(KickitFusion.fuseShared([recordings[0], recordings[1], different]).reason === "no-sync", "different sessions fused");
+      const duplicate = { ...recordings[2], synchronization: recordings[1].synchronization };
+      assert(KickitFusion.fuseShared([recordings[0], recordings[1], duplicate]).reason === "no-sync", "duplicate participant fused");
+      const invisible = { ...recordings[2], frames: recordings[2].frames.map((frame) => ({
+        ...frame, worldLandmarks: frame.worldLandmarks.map((point) => ({ ...point, visibility: 0 }))
+      })) };
+      assert(KickitFusion.fuseShared([recordings[0], recordings[1], invisible]).reason === "no-yaw", "unusable camera silently omitted");
+      document.querySelector("#result").textContent = "PASS";
+    } catch (error) {
+      document.querySelector("#result").textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>

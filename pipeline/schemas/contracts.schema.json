@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KickIt pipeline contracts, version 1",
+  "description": "Structural validation; runtime validators additionally enforce IDs, timestamps, geometry, profile matches and quaternion normalization.",
+  "oneOf": [
+    {"$ref": "#/$defs/session"},
+    {"$ref": "#/$defs/calibration"},
+    {"$ref": "#/$defs/detections"},
+    {"$ref": "#/$defs/motion"},
+    {"$ref": "#/$defs/boneAnimation"}
+  ],
+  "$defs": {
+    "identity": {"type": "string", "minLength": 1},
+    "xy": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "quaternion": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+    "matrix": {"type": "array", "items": {"$ref": "#/$defs/xyz"}, "minItems": 3, "maxItems": 3},
+    "world": {
+      "const": {"units": "meters", "axes": "right-handed-z-up", "extrinsics": "world-to-camera"}
+    },
+    "profile": {
+      "type": "object", "required": ["id", "image_size", "rotation_degrees", "mirrored"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identity"},
+        "image_size": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}},
+        "rotation_degrees": {"type": "integer", "enum": [0, 90, 180, 270]},
+        "mirrored": {"type": "boolean"}
+      }
+    },
+    "jointName": {
+      "enum": ["nose", "left_eye_inner", "left_eye", "left_eye_outer", "right_eye_inner", "right_eye", "right_eye_outer",
+        "left_ear", "right_ear", "mouth_left", "mouth_right", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
+        "left_wrist", "right_wrist", "left_pinky", "right_pinky", "left_index", "right_index", "left_thumb", "right_thumb",
+        "left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle", "left_heel", "right_heel",
+        "left_foot_index", "right_foot_index"]
+    },
+    "settings": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "confidence": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "max_skew_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "min_ray_angle_degrees": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 90},
+        "reprojection_px": {"type": "number", "exclusiveMinimum": 0},
+        "max_gap_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "ransac_hypotheses": {"type": "integer", "minimum": 1},
+        "chunk_frames": {"type": "integer", "minimum": 1}
+      }
+    },
+    "session": {
+      "type": "object", "required": ["format", "version", "session_id", "calibration", "cameras"],
+      "properties": {
+        "format": {"const": "kickit-session"}, "version": {"type": "integer", "const": 1},
+        "session_id": {"$ref": "#/$defs/identity"}, "calibration": {"$ref": "#/$defs/identity"},
+        "fps": {"type": "number", "minimum": 1, "maximum": 120}, "settings": {"$ref": "#/$defs/settings"},
+        "cameras": {
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object", "required": ["id", "type", "path", "profile", "time_offset_seconds", "time_scale"],
+            "properties": {
+              "id": {"$ref": "#/$defs/identity"}, "type": {"enum": ["pose-json", "video"]},
+              "path": {"$ref": "#/$defs/identity"}, "profile": {"$ref": "#/$defs/profile"},
+              "time_offset_seconds": {"type": "number"}, "time_scale": {"type": "number", "exclusiveMinimum": 0},
+              "accept_timing_warning": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "calibration": {
+      "type": "object", "required": ["format", "version", "calibration_id", "world", "cameras"],
+      "properties": {
+        "format": {"const": "kickit-calibration"}, "version": {"type": "integer", "const": 1},
+        "calibration_id": {"$ref": "#/$defs/identity"}, "world": {"$ref": "#/$defs/world"},
+        "cameras": {
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object", "required": ["id", "K", "distortion", "R", "t", "model", "profile"],
+            "properties": {
+              "id": {"$ref": "#/$defs/identity"}, "K": {"$ref": "#/$defs/matrix"}, "R": {"$ref": "#/$defs/matrix"},
+              "t": {"$ref": "#/$defs/xyz"}, "model": {"const": "pinhole"}, "profile": {"$ref": "#/$defs/profile"},
+              "distortion": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 14,
+                "oneOf": [{"minItems": 4, "maxItems": 4}, {"minItems": 5, "maxItems": 5}, {"minItems": 8, "maxItems": 8},
+                  {"minItems": 12, "maxItems": 12}, {"minItems": 14, "maxItems": 14}]}
+            }
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object", "required": ["xy", "confidence"],
+      "properties": {"xy": {"$ref": "#/$defs/xy"}, "confidence": {"type": "number", "minimum": 0, "maximum": 1}}
+    },
+    "detections": {
+      "type": "object", "required": ["format", "version", "camera_id", "profile", "frames"],
+      "properties": {
+        "format": {"const": "kickit-detections"}, "version": {"type": "integer", "const": 1},
+        "camera_id": {"$ref": "#/$defs/identity"}, "profile": {"$ref": "#/$defs/profile"},
+        "frames": {
+          "type": "array", "minItems": 1,
+          "items": {"type": "object", "required": ["timeSeconds", "joints"],
+            "properties": {"timeSeconds": {"type": "number", "minimum": 0}, "ambiguous": {"type": "boolean"},
+              "joints": {"type": "object", "propertyNames": {"$ref": "#/$defs/jointName"},
+                "additionalProperties": {"$ref": "#/$defs/observation"}}}}
+        }
+      }
+    },
+    "motionJoint": {
+      "type": "object", "required": ["xyz", "status"],
+      "properties": {
+        "xyz": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/xyz"}]},
+        "status": {"enum": ["observed", "estimated", "missing"]},
+        "inliers": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identity"}},
+        "reprojection_px": {"type": ["number", "null"], "minimum": 0}, "reason": {"type": "string"}
+      },
+      "if": {"properties": {"status": {"const": "missing"}}},
+      "then": {"properties": {"xyz": {"type": "null"}}},
+      "else": {"properties": {"xyz": {"$ref": "#/$defs/xyz"}}}
+    },
+    "motion": {
+      "type": "object", "required": ["format", "version", "session_id", "fps", "world", "frames"],
+      "properties": {
+        "format": {"const": "kickit-motion"}, "version": {"type": "integer", "const": 1},
+        "session_id": {"$ref": "#/$defs/identity"}, "fps": {"type": "number", "minimum": 1, "maximum": 120},
+        "world": {"$ref": "#/$defs/world"},
+        "frames": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeSeconds", "joints"],
+          "properties": {"timeSeconds": {"type": "number", "minimum": 0},
+            "joints": {"type": "object", "propertyNames": {"$ref": "#/$defs/jointName"},
+              "additionalProperties": {"$ref": "#/$defs/motionJoint"}}}}}
+      }
+    },
+    "bone": {
+      "type": "object", "required": ["rotation"],
+      "properties": {"rotation": {"$ref": "#/$defs/quaternion"}, "position": {"$ref": "#/$defs/xyz"}}
+    },
+    "boneAnimation": {
+      "type": "object", "required": ["format", "version", "axes", "quaternionOrder", "rigNodes", "restTransforms", "clips", "frames", "glbTimeOffsetSeconds"],
+      "properties": {
+        "format": {"const": "kickit-bone-animation"}, "version": {"type": "integer", "const": 1},
+        "axes": {"const": "gltf-right-handed-y-up"}, "quaternionOrder": {"const": "xyzw"},
+        "glbTimeOffsetSeconds": {"type": "number"},
+        "rigNodes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identity"}},
+        "restTransforms": {"type": "object", "additionalProperties": {"allOf": [{"$ref": "#/$defs/bone"},
+          {"type": "object", "required": ["position", "parent"], "properties": {"parent": {"type": ["string", "null"]}}}]}},
+        "clips": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "startTimeSeconds", "endTimeSeconds"],
+          "properties": {"name": {"$ref": "#/$defs/identity"}, "startTimeSeconds": {"type": "number", "minimum": 0},
+            "endTimeSeconds": {"type": "number", "minimum": 0}}}},
+        "frames": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["timeSeconds", "valid", "bones"],
+          "properties": {"timeSeconds": {"type": "number", "minimum": 0}, "valid": {"type": "boolean"},
+            "bones": {"type": "object", "additionalProperties": {"$ref": "#/$defs/bone"}}},
+          "if": {"properties": {"valid": {"const": false}}},
+          "then": {"properties": {"bones": {"maxProperties": 0}}}}}
+      }
+    }
+  }
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KickIt local movie uploads</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { max-width: 640px; margin: 40px auto; padding: 0 18px; background: #0f141b; color: #e8eef5; line-height: 1.5; }
+    label { display: block; margin: 18px 0; }
+    input, button { font: inherit; padding: 10px; max-width: 100%; box-sizing: border-box; }
+    input[type=password] { display: block; }
+    button { background: #246c93; color: white; border: 0; border-radius: 8px; }
+    progress { display: block; width: 100%; margin-top: 20px; }
+    a { color: #8ac9ed; }
+  </style>
+</head>
+<body>
+  <h1>Send movies to this computer</h1>
+  <p>Choose movies from Photos or Files. MOV, MP4 and M4V are supported, up to 500 MB each.
+    Files are saved on this computer without conversion, not sent to the internet.</p>
+  <p>Only upload recordings you have permission to share. Keep this page open and your device awake until saving finishes.</p>
+  <form id="upload">
+    <label>Device name <input id="deviceName" maxlength="60" placeholder="Camera 1"></label>
+    <label>Server access code
+      <input id="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="off">
+    </label>
+    <label>Movies <input id="movies" type="file" accept="video/*,.mov,.mp4,.m4v" multiple required></label>
+    <button id="send" type="submit">Upload movies</button>
+  </form>
+  <progress id="progress" value="0" max="100" aria-label="Current movie upload progress"></progress>
+  <p id="status" role="status" aria-live="polite"></p>
+  <ul id="saved" aria-label="Saved movies"></ul>
+  <p><a href="/pose.html">Camera analysis</a></p>
+  <p><a href="/manage.html">Manage devices and uploads</a></p>
+  <script src="/camera-device.js"></script>
+  <script>
+    const form = document.getElementById("upload");
+    const code = document.getElementById("code");
+    const movies = document.getElementById("movies");
+    const send = document.getElementById("send");
+    const progress = document.getElementById("progress");
+    const status = document.getElementById("status");
+    const saved = document.getElementById("saved");
+    const deviceName = document.getElementById("deviceName");
+    fetch("/api/local-server", { cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error(`Server mode check failed: ${response.status}`);
+      const info = await response.json();
+      if (info.captureRequiresCode === false) {
+        code.required = false;
+        code.hidden = true;
+        code.parentElement.firstChild.textContent = "Home mode: uploads need no code. Management still requires authentication.";
+      }
+    }).catch(error => { console.error("Could not check server mode.", error); status.textContent = error.message; });
+
+    function uploadMovie(file, extension) {
+      return new Promise((resolve, reject) => {
+        const device = KickitDevice.identity(deviceName.value);
+        deviceName.value = device.deviceName;
+        const request = new XMLHttpRequest();
+        request.open("POST", "/api/movies");
+        request.setRequestHeader("Content-Type", "application/octet-stream");
+        request.setRequestHeader("X-KickIt-Code", code.value.trim());
+        request.setRequestHeader("X-KickIt-Extension", extension);
+        request.setRequestHeader("X-KickIt-Device", device.deviceId);
+        request.setRequestHeader("X-KickIt-Device-Name", encodeURIComponent(device.deviceName));
+        request.setRequestHeader("X-KickIt-Filename", encodeURIComponent(file.name));
+        request.responseType = "json";
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) progress.value = event.loaded / event.total * 100;
+          if (event.lengthComputable && event.loaded === event.total) status.textContent = `Saving ${file.name} on the server...`;
+        };
+        request.onload = () => {
+          if (request.status >= 200 && request.status < 300 && typeof request.response?.file === "string") {
+            resolve(request.response.file);
+          } else {
+            reject(new Error(request.status === 401 ? "Incorrect access code." :
+              request.response?.error || `Upload failed (HTTP ${request.status}). Check the server and retry.`));
+          }
+        };
+        request.onerror = () => reject(new Error("Network error. Check Wi-Fi and the trusted certificate, then retry."));
+        request.onabort = () => reject(new Error("Upload cancelled."));
+        request.send(file);
+      });
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const files = Array.from(movies.files);
+      send.disabled = code.disabled = movies.disabled = deviceName.disabled = true;
+      try {
+        for (const file of files) {
+          const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+          if (![".mov", ".mp4", ".m4v"].includes(extension)) throw new Error(`${file.name}: choose a MOV, MP4 or M4V movie.`);
+          if (file.size === 0 || file.size > 500_000_000) throw new Error(`${file.name}: movies must be non-empty and 500 MB or smaller.`);
+        }
+        for (const [index, file] of files.entries()) {
+          status.textContent = `Uploading ${index + 1}/${files.length}: ${file.name}`;
+          progress.value = 0;
+          const name = await uploadMovie(file, file.name.slice(file.name.lastIndexOf(".")).toLowerCase());
+          const item = document.createElement("li");
+          item.textContent = `${file.name} saved as ${name}`;
+          saved.appendChild(item);
+        }
+        status.textContent = "All selected movies saved on this computer.";
+      } catch (error) {
+        console.error("Movie upload failed.", error);
+        status.textContent = `${error.message} Already confirmed files remain saved; retry only unfinished movies.`;
+      } finally {
+        send.disabled = code.disabled = movies.disabled = deviceName.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

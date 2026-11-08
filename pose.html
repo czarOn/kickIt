@@ -84,6 +84,15 @@
           <button id="stop" disabled data-i18n="stop">Stop</button>
         </div>
         <div class="row">
+          <label><span data-i18n="cameraFacing">Camera</span>
+            <select id="cameraFacing"><option value="user" data-i18n="cameraSelfie">Front / selfie</option><option value="environment" data-i18n="cameraRear">Rear</option></select>
+          </label>
+          <label id="cameraZoomPanel" hidden><span data-i18n="cameraZoom">Camera zoom</span>
+            <input id="cameraZoom" type="range" step="0.1"><output id="cameraZoomValue"></output>
+          </label>
+          <span id="cameraLensStatus" role="status" class="note"></span>
+        </div>
+        <div class="row">
           <label><span data-i18n="videoSpeed">Video speed</span>
             <select id="rate"><option value="1">1×</option><option value="0.5" selected>0.5×</option><option value="0.25">0.25×</option></select>
           </label>
@@ -110,13 +119,15 @@
       <p class="note" data-i18n="recordingNote">Record from the side with the whole athlete in frame (head to feet). Keep the phone still on a tripod or support, about 3 m from the athlete, with good lighting and contrasting clothing. Ideally use 60 fps (iPhone slow motion). Left and right refer to the athlete's sides.</p>
       <div class="panel">
         <h2 data-i18n="skeletonTitle">Poomsae reference: capture pose points</h2>
-        <p class="note compact-reminder" data-i18n="captureReminder">Keep a clear space and the whole body in frame. Get guardian permission for children. Export points before closing; they are not saved automatically by default. This is not a technique assessment.</p>
+        <p class="note compact-reminder" data-i18n="captureReminder">Keep a clear space and the whole body in frame. Get guardian permission for children. On the local server, automatic point saving is enabled by default. Enter the access code and wait for a saved filename before closing, or export the points. This is not a technique assessment.</p>
         <p class="note" data-i18n="skeletonNote">For a reference, use a camera or a video you have permission to use. Start the capture, perform the movements, then stop and export. Only estimated body points are stored in memory; no video is recorded or sent. The exported points may identify a person. Get a parent's permission before capturing a child. This is not a technique assessment.</p>
-        <p class="note" data-i18n="skeletonSaveNote">By default, points are not saved automatically. After stopping, choose Export points JSON and check your browser's downloads or Files app before closing this page.</p>
+        <p class="note" data-i18n="skeletonSaveNote">On the local server, automatic point saving is enabled by default. Enter the current access code before capture, then keep this page open until a saved filename appears after stopping. If saving fails or you disable it, export the points before closing. Outside the local server, points must be exported manually.</p>
         <p class="note" data-i18n="fullBodyNote">For 3D Poomsae playback, capture the whole body from head to feet throughout the entire form. Point capture stores all 33 estimated landmarks at up to 24 samples per second for up to 120 seconds. Kick CSV and kick JSON are separate exports, not full-body recordings.</p>
         <div class="row">
           <button id="skeletonStart" disabled data-i18n="skeletonStart">Start point capture</button>
           <button id="clapStart" disabled data-i18n="clapStart">Start on two claps</button>
+          <button id="clapMark" disabled data-i18n="clapMark">Mark sequence with two claps</button>
+          <button id="clapCancel" disabled data-i18n="clapCancel">Cancel clap listening</button>
           <button id="skeletonStop" disabled data-i18n="skeletonStop">Stop capture</button>
           <button id="skeletonExport" disabled data-i18n="skeletonExport">Export points JSON</button>
           <button id="skeletonClear" disabled data-i18n="skeletonClear">Delete points</button>
@@ -130,21 +141,39 @@
             <input id="localSaveCode" type="password" autocomplete="off">
             <button id="localSave" disabled data-i18n="localSave">Save points to this PC</button>
           </div>
-          <label><input id="localAutoSave" type="checkbox"> <span data-i18n="localAutoSave">Automatically save points to this PC after capture stops (keep this page open until saved).</span></label>
+          <label><input id="localAutoSave" type="checkbox" checked> <span data-i18n="localAutoSave">Automatically save points to this PC after capture stops (keep this page open until saved).</span></label>
           <p id="localSaveStatus" role="status"></p>
+          <div id="syncPanel">
+            <h3 data-i18n="syncTitle">Multi-camera timing</h3>
+            <label><span data-i18n="deviceName">Device name</span> <input id="deviceName" maxlength="60" placeholder="Camera 1"></label>
+            <p class="note" data-i18n="syncNote">Enter the server code and join on each device; joining also starts the camera after permission is granted. Once all cameras are ready, Start all cameras automatically begins point capture after the countdown. Keep every page visible and awake. Timing signals contain no video or audio. This aligns point timestamps, not hardware camera frames.</p>
+            <div class="row">
+              <button id="syncJoin" disabled data-i18n="syncJoin">Join and arm this camera</button>
+              <button id="syncStart" disabled data-i18n="syncStart">Start all cameras</button>
+              <button id="syncStop" disabled data-i18n="syncStop">Stop all cameras</button>
+              <button id="syncLeave" disabled data-i18n="syncLeave">Leave timing group</button>
+            </div>
+            <p id="syncStatus" role="status" aria-live="polite"></p>
+            <p><a href="/manage.html" data-i18n="manageOpen">Manage devices and uploads</a></p>
+          </div>
         </div>
         <p class="note" data-i18n="clapNote">Optional: allow microphone access, stand in position and clap twice, about half a second apart. Audio is analyzed locally, never recorded or uploaded. Wait for the recording status before moving; background noise may trigger or mask claps.</p>
+        <p class="note" data-i18n="clapMarkNote">For trainer recordings: start all cameras first. On ONE recording device, arm “Mark sequence with two claps”, allow microphone access, then clap twice and perform opening junbi, poomsae, and closing junbi. Hold the final ready stance for one second. Stop/save all cameras afterward. Only timestamps are saved; no audio. Cancel listening does not stop capture.</p>
+        <p id="sequenceMarkerStatus" role="status"></p>
         <p><a href="poomsae.html" target="_blank" rel="noopener" data-i18n="poomsaePlayback">Open 3D Poomsae playback (export points first)</a></p>
       </div>
     </section>
     <section>
-      <div class="panel">
+      <div class="panel" id="lessonPanel" hidden>
         <h2 data-i18n="lessonTitle">Taegeuk Il Jang: learning pilot</h2>
         <p data-i18n="lessonSafety">Practice with an adult and a coach in a clear space. This unvalidated pilot cannot assess technique. Confirm the instructions with your coach.</p>
         <p data-i18n="lessonMirror">The instructor skeleton is mirrored. Left and right in the instructions refer to the athlete's own body.</p>
         <div class="lesson-stage">
           <div><p data-i18n="studentView">Your camera skeleton</p><canvas id="studentSkeleton" width="320" height="320"></canvas></div>
           <div><p data-i18n="instructorView">Instructor reference (mirrored)</p><canvas id="instructorSkeleton" width="320" height="320"></canvas></div>
+        </div>
+        <div class="panel">
+          <a href="trainer.html" data-i18n="interactiveTrainer">Interactive Poomsae coach</a>
         </div>
         <p id="lessonVisibility" role="status"></p>
         <p id="lessonStep" aria-live="polite"></p>
@@ -207,6 +236,10 @@
         modelError: "Could not load the model (internet connection required).", left: "left", right: "right", seconds: "s",
         skeletonTitle: "Poomsae reference: capture pose points", skeletonNote: "For a reference, use a camera or a video you have permission to use. Start the capture, perform the movements, then stop and export. Only estimated body points are stored in memory; no video is recorded or sent. The exported points may identify a person. Get a parent's permission before capturing a child. This is not a technique assessment.", skeletonSaveNote: "By default, points are not saved automatically. After stopping, choose Export points JSON and check your browser's downloads or Files app before closing this page.",
         skeletonStart: "Start point capture", skeletonStop: "Stop capture", skeletonExport: "Export points JSON", skeletonClear: "Delete points",
+        cameraFacing: "Camera", cameraSelfie: "Front / selfie", cameraRear: "Rear", cameraZoom: "Camera zoom",
+        cameraZoomUnavailable: "This browser does not expose optical zoom for this camera. Digital zoom cannot widen the view.",
+        cameraZoomFailed: "Could not change camera zoom.", homeCapture: "Home mode: capture needs no code; management still requires one.",
+        skeletonProfileChanged: "Capture stopped because image dimensions changed. Saved points retain their original image profile.",
         skeletonIdle: "No points captured. Start the camera or play a video first.", skeletonActive: "Capturing points. Stop capture to export.", skeletonDone: "Capture stopped. Points are held in memory until deleted or this page closes.", skeletonLimit: "Capture stopped at the limit of 120 seconds or 3,600 detected frames. Points are ready to export.", skeletonSeek: "Capture stopped because video time moved backwards. Export or delete the captured points.", skeletonEmpty: "No pose was detected during capture. Check the camera view and try again.", skeletonReplace: "This will delete the captured points. Continue?",
         lessonTitle: "Taegeuk Il Jang: learning pilot", lessonSafety: "Practice with an adult and a coach in a clear space. This unvalidated pilot cannot assess technique. Confirm the instructions with your coach.", lessonMirror: "The instructor skeleton is mirrored. Left and right in the instructions refer to the athlete's own body.", studentView: "Your camera skeleton", instructorView: "Instructor reference (mirrored)", lessonPrevious: "Previous", lessonRepeat: "Repeat instruction", lessonNext: "Next", lessonVoice: "Voice", lessonImport: "Load your authorized reference points JSON", lessonPlay: "Play reference", lessonPause: "Pause reference", lessonPrivacy: "Camera frames are processed locally. The instructor reference is held in memory only. The analyzer keeps derived measurements in memory and exports them only when requested. No video or coordinates are uploaded.",
         lessonNoCamera: "Start the camera to see your skeleton. Advance manually with Next.", lessonNotVisible: "The whole body is not visible. Adjust the camera; advance manually.", lessonVisible: "Body points detected. Technique is not assessed; advance manually.", lessonNoReference: "Load your own reference from point capture. It plays as one sequence, not step by step.", lessonLoaded: "Reference loaded. Play it to see the mirrored sequence.", lessonBadReference: "Invalid reference file. Use a pose points export from this analyzer.", lessonReadError: "Could not read the reference file.", lessonVoiceError: "A voice for this language is not available; read the instruction on screen.", lessonStepLabel: "Step", lessonSteps: ["Turn left into walking stance and perform a left low block.", "Step forward and punch with the right hand.", "Turn around to the right into walking stance and perform a right low block.", "Step forward and punch with the left hand."]
@@ -227,6 +260,10 @@
         modelError: "Nie udało się załadować modelu (potrzebny internet).", left: "lewa", right: "prawa", seconds: "s",
         skeletonTitle: "Wzorzec Poomsae: przechwytywanie punktów", skeletonNote: "Użyj kamery lub filmu, do którego masz prawa. Rozpocznij przechwytywanie, wykonaj ruchy, a potem zatrzymaj i wyeksportuj dane. Tylko przybliżone punkty ciała są przechowywane w pamięci; wideo nie jest nagrywane ani wysyłane. Punkty mogą identyfikować osobę. Przed przechwytywaniem dziecka uzyskaj zgodę rodzica. To nie jest ocena techniki.", skeletonSaveNote: "Domyślnie punkty nie zapisują się automatycznie. Po zatrzymaniu wybierz Eksport punktów JSON i sprawdź pobrane pliki przeglądarki lub aplikację Pliki przed zamknięciem strony.",
         skeletonStart: "Rozpocznij przechwytywanie", skeletonStop: "Zatrzymaj przechwytywanie", skeletonExport: "Eksport punktów JSON", skeletonClear: "Usuń punkty",
+        cameraFacing: "Kamera", cameraSelfie: "Przednia / selfie", cameraRear: "Tylna", cameraZoom: "Zoom kamery",
+        cameraZoomUnavailable: "Przeglądarka nie udostępnia zoomu tej kamery. Zoom cyfrowy nie poszerzy kadru.",
+        cameraZoomFailed: "Nie udało się zmienić zoomu.", homeCapture: "Tryb domowy: nagrywanie bez kodu; zarządzanie nadal z kodem.",
+        skeletonProfileChanged: "Zatrzymano, ponieważ zmieniły się wymiary obrazu. Punkty zachowują pierwotny profil obrazu.",
         skeletonIdle: "Brak punktów. Najpierw uruchom kamerę lub odtwórz film.", skeletonActive: "Przechwytywanie punktów. Zatrzymaj, aby wyeksportować.", skeletonDone: "Zatrzymano. Punkty pozostają w pamięci do usunięcia lub zamknięcia strony.", skeletonLimit: "Osiągnięto limit 120 sekund lub 3600 wykrytych klatek. Punkty są gotowe do eksportu.", skeletonSeek: "Zatrzymano, ponieważ czas filmu cofnął się. Wyeksportuj lub usuń punkty.", skeletonEmpty: "Nie wykryto sylwetki. Sprawdź kadr i spróbuj ponownie.", skeletonReplace: "Ta czynność usunie przechwycone punkty. Kontynuować?",
         lessonTitle: "Taegeuk Il Jang: pilot nauki", lessonSafety: "Ćwicz z dorosłym i trenerem, w bezpiecznej przestrzeni. Pilot nie jest zweryfikowany i nie ocenia techniki. Potwierdź instrukcje z trenerem.", lessonMirror: "Szkielet instruktora jest odbity lustrzanie. Lewa i prawa strona w instrukcjach oznaczają strony ciała ćwiczącego.", studentView: "Twój szkielet z kamery", instructorView: "Wzorzec instruktora (odbicie)", lessonPrevious: "Poprzedni", lessonRepeat: "Powtórz instrukcję", lessonNext: "Dalej", lessonVoice: "Głos", lessonImport: "Wczytaj własny, dozwolony plik JSON z punktami wzorca", lessonPlay: "Odtwórz wzorzec", lessonPause: "Pauza wzorca", lessonPrivacy: "Klatki z kamery są przetwarzane lokalnie. Wzorzec pozostaje w pamięci. Analizator przechowuje pomiary w pamięci i eksportuje je tylko na życzenie. Wideo ani współrzędne nie są wysyłane.",
         lessonNoCamera: "Uruchom kamerę, aby zobaczyć szkielet. Przechodź ręcznie przyciskiem Dalej.", lessonNotVisible: "Nie widać całego ciała. Popraw kadr; przechodź ręcznie.", lessonVisible: "Wykryto punkty ciała. Technika nie jest oceniana; przechodź ręcznie.", lessonNoReference: "Wczytaj własny wzorzec z przechwytywania punktów. Jest odtwarzany jako cała sekwencja, nie osobno dla każdego ruchu.", lessonLoaded: "Wczytano wzorzec. Odtwórz go, aby zobaczyć sekwencję w odbiciu.", lessonBadReference: "Nieprawidłowy plik wzorca. Użyj eksportu punktów z analizatora.", lessonReadError: "Nie udało się odczytać pliku wzorca.", lessonVoiceError: "Brak głosu dla tego języka; przeczytaj instrukcję na ekranie.", lessonStepLabel: "Ruch", lessonSteps: ["Obróć się w lewo do pozycji chodzonej i wykonaj lewy dolny blok.", "Zrób krok do przodu i wykonaj prawy cios.", "Obróć się w prawo do pozycji chodzonej i wykonaj prawy dolny blok.", "Zrób krok do przodu i wykonaj lewy cios."]
@@ -247,6 +284,10 @@
         modelError: "모델을 불러올 수 없습니다 (인터넷 연결 필요).", left: "왼쪽", right: "오른쪽", seconds: "초",
         skeletonTitle: "품새 기준: 자세 점 기록", skeletonNote: "사용 허가를 받은 카메라나 영상을 이용하세요. 점 기록을 시작하고 동작을 수행한 뒤 중지하여 내보내세요. 추정된 신체 점만 메모리에 저장되며 영상은 녹화하거나 전송하지 않습니다. 내보낸 점으로 개인이 식별될 수 있습니다. 어린이의 점을 기록하기 전에 보호자의 동의를 받으세요. 기술 평가가 아닙니다.", skeletonSaveNote: "기본적으로 점은 자동 저장되지 않습니다. 중지 후 점 JSON 내보내기를 선택하고 페이지를 닫기 전에 브라우저 다운로드 또는 파일 앱을 확인하세요.",
         skeletonStart: "점 기록 시작", skeletonStop: "기록 중지", skeletonExport: "점 JSON 내보내기", skeletonClear: "점 삭제",
+        cameraFacing: "카메라", cameraSelfie: "전면 / 셀카", cameraRear: "후면", cameraZoom: "카메라 줌",
+        cameraZoomUnavailable: "브라우저에서 이 카메라의 줌을 제공하지 않습니다. 디지털 줌은 시야를 넓히지 않습니다.",
+        cameraZoomFailed: "카메라 줌을 변경하지 못했습니다.", homeCapture: "홈 모드: 기록에는 코드가 필요 없지만 관리에는 필요합니다.",
+        skeletonProfileChanged: "이미지 크기가 변경되어 기록을 중지했습니다. 기록된 점은 원래 이미지 프로필을 유지합니다.",
         skeletonIdle: "기록된 점이 없습니다. 먼저 카메라를 켜거나 영상을 재생하세요.", skeletonActive: "점을 기록 중입니다. 내보내려면 기록을 중지하세요.", skeletonDone: "기록이 중지되었습니다. 점은 삭제하거나 페이지를 닫을 때까지 메모리에 남습니다.", skeletonLimit: "120초 또는 감지된 3,600프레임 제한에 도달하여 중지했습니다. 점을 내보낼 수 있습니다.", skeletonSeek: "영상 시간이 뒤로 이동해 기록을 중지했습니다. 점을 내보내거나 삭제하세요.", skeletonEmpty: "자세를 감지하지 못했습니다. 카메라 화면을 확인하고 다시 시도하세요.", skeletonReplace: "기록된 점이 삭제됩니다. 계속하시겠습니까?",
         lessonTitle: "태극 1장: 학습 시범", lessonSafety: "보호자와 지도자와 함께 안전한 공간에서 연습하세요. 검증되지 않은 시범으로 기술을 평가하지 않습니다. 지도자에게 지시 사항을 확인하세요.", lessonMirror: "지도자 스켈레톤은 좌우 반전됩니다. 지시의 왼쪽과 오른쪽은 수련자 본인의 신체 기준입니다.", studentView: "카메라로 감지한 내 스켈레톤", instructorView: "지도자 기준 동작 (거울)", lessonPrevious: "이전", lessonRepeat: "지시 반복", lessonNext: "다음", lessonVoice: "음성", lessonImport: "사용 허가를 받은 기준 점 JSON 불러오기", lessonPlay: "기준 동작 재생", lessonPause: "기준 동작 일시정지", lessonPrivacy: "카메라 프레임은 기기에서 처리되고 기준 데이터는 메모리에 유지됩니다. 분석 측정값은 메모리에 보관되며 요청할 때만 내보냅니다. 영상이나 좌표는 업로드하지 않습니다.",
         lessonNoCamera: "스켈레톤을 보려면 카메라를 시작하세요. 다음 버튼으로 직접 진행하세요.", lessonNotVisible: "전신이 보이지 않습니다. 카메라 위치를 조정하고 직접 진행하세요.", lessonVisible: "신체 점이 감지되었습니다. 기술은 평가하지 않으며 직접 진행하세요.", lessonNoReference: "직접 기록한 기준 점을 불러오세요. 전체 시퀀스가 재생되며 단계별로 나뉘지 않습니다.", lessonLoaded: "기준 동작을 불러왔습니다. 거울 화면으로 시퀀스를 재생하세요.", lessonBadReference: "잘못된 기준 파일입니다. 분석기에서 내보낸 점 데이터를 사용하세요.", lessonReadError: "기준 파일을 읽지 못했습니다.", lessonVoiceError: "이 언어의 음성이 없습니다. 화면 지시를 읽어 주세요.", lessonStepLabel: "동작", lessonSteps: ["왼쪽으로 돌아 앞서기 자세에서 왼 아래막기를 합니다.", "앞으로 걸어 오른손 몸통지르기를 합니다.", "오른쪽으로 돌아 앞서기 자세에서 오른 아래막기를 합니다.", "앞으로 걸어 왼손 몸통지르기를 합니다."]
@@ -254,13 +295,18 @@
     };
     const languageSelect = document.getElementById("language");
     Object.assign(translations.en, {
+      clapMark: "Mark sequence with two claps", clapCancel: "Cancel clap listening",
+      clapMarkNote: "For trainer recordings: start all cameras first. On ONE recording device, arm “Mark sequence with two claps”, allow microphone access, then clap twice and perform opening junbi, poomsae, and closing junbi. Hold the final ready stance for one second. Stop/save all cameras afterward. Only timestamps are saved; no audio. Cancel listening does not stop capture.",
+      clapMarked: "Double-clap sequence marker saved at", clapMarkFailed: "Sequence marker was not confirmed. Keep recording; retry listening or set boundaries manually later.",
+      interactiveTrainer: "Interactive Poomsae coach",
       localSaveNote: "Optional: send the captured body points to your private PC over this local HTTPS connection. Video and audio are not sent. Use only with permission; anyone with access to the PC's recording folder can read them.",
-      localSaveCode: "PC access code", localSave: "Save points to this PC", localSaving: "Saving to the PC…", localSaved: "Saved on the PC:", localFailed: "Save failed. Check the code, connection and PC server. Points remain on this device.",
+      localSaveCode: "PC access code", localSave: "Save points to this PC", localSaving: "Saving to the PC…", localSaved: "Saved on the PC:", localFailed: "Save failed. Check the code, connection and PC server. Points remain on this device.", localTooFew: "Only one pose frame was detected. The server requires at least two; you can still export this frame.",
       localAutoSave: "Automatically save points to this PC after capture stops (keep this page open until saved).",
       localFinishFirst: "Stop capture and wait for the PC save before changing the source or clearing data.",
       lessonPrivacy: "Camera frames are processed locally. Reference points and measurements stay in memory. Points can be exported or explicitly saved to your PC when using the local server; video is never uploaded.",
       showGuidance: "Show detailed guidance",
-      captureReminder: "Keep a clear space and the whole body in frame. Get guardian permission for children. Export points before closing; they are not saved automatically by default. This is not a technique assessment.",
+      captureReminder: "Keep a clear space and the whole body in frame. Get guardian permission for children. On the local server, automatic point saving is enabled by default. Enter the access code and wait for a saved filename before closing, or export the points. This is not a technique assessment.",
+      skeletonSaveNote: "On the local server, automatic point saving is enabled by default. Enter the current access code before capture, then keep this page open until a saved filename appears after stopping. If saving fails or you disable it, export the points before closing. Outside the local server, points must be exported manually.",
       alignmentToggle: "Show alignment grid and center point",
       alignmentNote: "Before recording, place a visible marker at the shared recording point. Aim each of the three cameras so its center point covers that same marker. Use the grid to keep the view level and leave room for the whole movement. This preview guide is not exported and does not synchronize or calibrate cameras.",
       poomsaePlayback: "Open 3D Poomsae playback (export points first)",
@@ -270,13 +316,18 @@
       clapRequest: "Waiting for microphone permission…", clapWaiting: "Listening for two claps; use Stop to cancel.", clapFirst: "First sound detected — clap once more.", clapReset: "Two claps detected. Refreshing pose tracking; wait for recording.", clapFailed: "Microphone or pose refresh failed. Try again or use manual start.", clapCancelled: "Clap start cancelled. Existing points were kept."
     });
     Object.assign(translations.pl, {
+      clapMark: "Oznacz sekwencję dwoma klaśnięciami", clapCancel: "Anuluj nasłuch klaśnięć",
+      clapMarkNote: "Dla trenera: najpierw uruchom wszystkie kamery. Na JEDNYM nagrywającym urządzeniu włącz „Oznacz sekwencję dwoma klaśnięciami”, zezwól na mikrofon, klaśnij dwa razy i wykonaj początkowe junbi, poomsae oraz końcowe junbi. Utrzymaj końcową pozycję przez sekundę. Następnie zatrzymaj/zapisz kamery. Zapisujemy tylko czas, bez dźwięku. Anulowanie nasłuchu nie przerywa nagrania.",
+      clapMarked: "Zapisano znacznik dwóch klaśnięć w", clapMarkFailed: "Nie potwierdzono znacznika. Nagrywaj dalej; ponów nasłuch lub później ustaw granice ręcznie.",
+      interactiveTrainer: "Interaktywny trener poomsae",
       localSaveNote: "Opcjonalnie: wyślij przechwycone punkty ciała na swój prywatny komputer przez lokalne połączenie HTTPS. Wideo i dźwięk nie są wysyłane. Używaj za zgodą; osoby z dostępem do folderu nagrań na komputerze mogą je odczytać.",
-      localSaveCode: "Kod dostępu do komputera", localSave: "Zapisz punkty na komputerze", localSaving: "Zapisywanie na komputerze…", localSaved: "Zapisano na komputerze:", localFailed: "Zapis nie powiódł się. Sprawdź kod, połączenie i serwer na komputerze. Punkty pozostają na tym urządzeniu.",
+      localSaveCode: "Kod dostępu do komputera", localSave: "Zapisz punkty na komputerze", localSaving: "Zapisywanie na komputerze…", localSaved: "Zapisano na komputerze:", localFailed: "Zapis nie powiódł się. Sprawdź kod, połączenie i serwer na komputerze. Punkty pozostają na tym urządzeniu.", localTooFew: "Wykryto tylko jedną klatkę sylwetki. Serwer wymaga co najmniej dwóch; nadal możesz wyeksportować tę klatkę.",
       localAutoSave: "Automatycznie zapisuj punkty na komputerze po zatrzymaniu nagrania (nie zamykaj strony przed potwierdzeniem zapisu).",
       localFinishFirst: "Zatrzymaj nagrywanie i poczekaj na zapis na komputerze przed zmianą źródła lub usunięciem danych.",
       lessonPrivacy: "Klatki z kamery są przetwarzane lokalnie. Punkty i pomiary pozostają w pamięci. Punkty można wyeksportować lub świadomie zapisać na komputerze przez serwer lokalny; wideo nie jest wysyłane.",
       showGuidance: "Pokaż szczegółowe wskazówki",
-      captureReminder: "Zadbaj o wolną przestrzeń i całą sylwetkę w kadrze. Dla dzieci uzyskaj zgodę opiekuna. Wyeksportuj punkty przed zamknięciem; domyślnie nie zapisują się automatycznie. To nie jest ocena techniki.",
+      captureReminder: "Zadbaj o wolną przestrzeń i całą sylwetkę w kadrze. Dla dzieci uzyskaj zgodę opiekuna. Na lokalnym serwerze automatyczny zapis jest domyślnie włączony. Wpisz kod i zaczekaj na nazwę zapisanego pliku lub wyeksportuj punkty przed zamknięciem. To nie jest ocena techniki.",
+      skeletonSaveNote: "Na lokalnym serwerze automatyczny zapis punktów jest domyślnie włączony. Przed nagraniem wpisz aktualny kod. Po zatrzymaniu nie zamykaj strony, dopóki nie pojawi się nazwa zapisanego pliku. Jeśli zapis się nie uda lub go wyłączysz, wyeksportuj punkty. Poza lokalnym serwerem eksport jest ręczny.",
       alignmentToggle: "Pokaż siatkę i punkt środkowy",
       alignmentNote: "Przed nagrywaniem umieść widoczny znacznik we wspólnym punkcie nagrania. Skieruj każdą z trzech kamer tak, aby jej punkt środkowy pokrywał ten sam znacznik. Użyj siatki do wypoziomowania kadru i zostaw miejsce na cały ruch. Ta nakładka podglądu nie jest eksportowana ani nie synchronizuje i nie kalibruje kamer.",
       poomsaePlayback: "Otwórz odtwarzanie Poomsae 3D (najpierw wyeksportuj punkty)",
@@ -286,13 +337,18 @@
       clapRequest: "Oczekiwanie na zgodę na mikrofon…", clapWaiting: "Nasłuchiwanie dwóch klaśnięć; przyciskiem Stop możesz anulować.", clapFirst: "Wykryto pierwszy dźwięk — klaśnij ponownie.", clapReset: "Wykryto dwa klaśnięcia. Odświeżanie śledzenia pozy; zaczekaj na nagrywanie.", clapFailed: "Nie udało się uruchomić mikrofonu lub odświeżyć śledzenia. Spróbuj ponownie albo użyj startu ręcznego.", clapCancelled: "Anulowano start po klaśnięciach. Zachowano poprzednie punkty."
     });
     Object.assign(translations.ko, {
+      clapMark: "두 번 박수로 구간 표시", clapCancel: "박수 감지 취소",
+      clapMarkNote: "코치 기록은 모든 카메라를 먼저 시작하세요. 기록 중인 한 기기에서 박수 표시를 켜고 마이크를 허용하세요. 두 번 박수 후 시작 준비, 품새, 마무리 준비를 수행하고 마지막 준비를 1초 유지하세요. 이후 기록을 중지하고 저장하세요. 시간만 저장하며 소리는 저장하지 않습니다. 감지 취소는 기록을 멈추지 않습니다.",
+      clapMarked: "두 번 박수 표시 저장 시간", clapMarkFailed: "표시를 확인하지 못했습니다. 기록을 계속하고 감지를 다시 시도하거나 나중에 구간을 직접 설정하세요.",
+      interactiveTrainer: "대화형 품새 코치",
       localSaveNote: "선택 사항: 기록한 신체 점을 로컬 HTTPS 연결로 개인 PC에 보냅니다. 영상과 소리는 전송하지 않습니다. 동의를 받은 경우에만 사용하세요. PC의 기록 폴더에 접근할 수 있는 사람은 파일을 읽을 수 있습니다.",
-      localSaveCode: "PC 접근 코드", localSave: "PC에 점 저장", localSaving: "PC에 저장 중…", localSaved: "PC에 저장됨:", localFailed: "저장하지 못했습니다. 코드, 연결과 PC 서버를 확인하세요. 점은 이 기기에 남아 있습니다.",
+      localSaveCode: "PC 접근 코드", localSave: "PC에 점 저장", localSaving: "PC에 저장 중…", localSaved: "PC에 저장됨:", localFailed: "저장하지 못했습니다. 코드, 연결과 PC 서버를 확인하세요. 점은 이 기기에 남아 있습니다.", localTooFew: "자세 프레임이 하나만 감지되었습니다. 서버에는 최소 두 개가 필요하지만 이 프레임을 내보낼 수 있습니다.",
       localAutoSave: "기록이 중지되면 점을 PC에 자동 저장합니다 (저장 확인까지 페이지를 열어 두세요).",
       localFinishFirst: "소스를 변경하거나 데이터를 지우기 전에 기록을 중지하고 PC 저장을 기다리세요.",
       lessonPrivacy: "카메라 프레임은 기기에서 처리됩니다. 점과 측정값은 메모리에 남습니다. 로컬 서버에서 점을 내보내거나 명시적으로 PC에 저장할 수 있으며 영상은 전송하지 않습니다.",
       showGuidance: "자세한 안내 표시",
-      captureReminder: "안전한 공간에서 전신을 화면에 담으세요. 어린이는 보호자 동의가 필요합니다. 점은 기본적으로 자동 저장되지 않으므로 닫기 전에 내보내세요. 기술 평가는 제공하지 않습니다.",
+      captureReminder: "안전한 공간에서 전신을 화면에 담으세요. 어린이는 보호자 동의가 필요합니다. 로컬 서버에서는 자동 저장이 기본으로 켜져 있습니다. 코드를 입력하고 저장된 파일명이 나타날 때까지 기다리거나 닫기 전에 점을 내보내세요. 기술 평가는 제공하지 않습니다.",
+      skeletonSaveNote: "로컬 서버에서는 점 자동 저장이 기본으로 켜져 있습니다. 기록 전에 현재 접근 코드를 입력하세요. 중지 후 저장된 파일명이 나타날 때까지 페이지를 열어 두세요. 저장에 실패하거나 자동 저장을 끄면 닫기 전에 점을 내보내세요. 로컬 서버 밖에서는 직접 내보내야 합니다.",
       alignmentToggle: "정렬 격자와 중심점 표시",
       alignmentNote: "기록 전에 공통 촬영 지점에 눈에 잘 띄는 표식을 놓으세요. 세 카메라의 중심점이 모두 같은 표식을 가리키도록 조정하세요. 격자로 수평을 맞추고 전체 동작이 화면에 들어오도록 여유를 두세요. 이 미리보기 안내선은 내보내기에 포함되지 않으며 카메라를 동기화하거나 보정하지 않습니다.",
       poomsaePlayback: "3D 품새 재생 열기 (먼저 점 내보내기)",
@@ -300,6 +356,33 @@
       bodyUnknown: "카메라나 영상을 시작하여 전신 가시성을 확인하세요.", bodyVisible: "머리, 팔, 다리가 보이는 것으로 추정됩니다. 전체 이동 경로를 화면에 담으세요.", bodyMissing: "머리, 팔 또는 다리의 일부 점이 없거나 불확실하거나 화면 밖에 있습니다. 카메라를 조정하세요. 기록이 불완전할 수 있습니다.",
       clapStart: "두 번 박수로 시작", clapNote: "선택 사항: 마이크를 허용하고 위치를 잡은 뒤 약 0.5초 간격으로 두 번 박수를 치세요. 소리는 기기에서만 분석되며 녹음하거나 전송하지 않습니다. 기록 상태가 표시될 때까지 기다리세요. 주변 소음이 인식에 영향을 줄 수 있습니다.",
       clapRequest: "마이크 권한을 기다리는 중…", clapWaiting: "두 번의 박수를 기다리는 중입니다. 중지 버튼으로 취소할 수 있습니다.", clapFirst: "첫 소리 감지 — 한 번 더 박수를 치세요.", clapReset: "두 번의 박수 감지. 자세 추적을 새로 시작합니다. 기록을 기다리세요.", clapFailed: "마이크 또는 자세 추적을 시작하지 못했습니다. 다시 시도하거나 수동으로 시작하세요.", clapCancelled: "박수 시작을 취소했습니다. 기존 점은 유지됩니다."
+    });
+    Object.assign(translations.en, {
+      syncTitle: "Multi-camera timing", syncNote: "Enter the server code and join on each device; joining also starts the camera after permission is granted. Once all cameras are ready, Start all cameras automatically begins point capture after the countdown. You can also use two claps on one device. Keep every page visible and awake. Timing signals contain no video or audio. This aligns point timestamps, not hardware camera frames.",
+      syncJoin: "Join and arm this camera", syncStart: "Start all cameras", syncStop: "Stop all cameras", syncLeave: "Leave timing group",
+      syncIdle: "Not joined. Points remain local unless you explicitly save them.", syncWaiting: "Estimating the server clock. Ready cameras:",
+      syncReady: "Ready. Use Start all cameras or arm two claps on one device. Ready cameras:", syncCountdown: "Shared start in",
+      syncRecording: "Shared point capture is active automatically; do not press Start point capture. Estimated timing uncertainty (ms):", syncError: "Timing synchronization failed:",
+      syncSession: "Session", syncStopped: "Shared capture stopped. Export or save the points.",
+      deviceName: "Device name", manageOpen: "Manage devices and uploads"
+    });
+    Object.assign(translations.pl, {
+      syncTitle: "Synchronizacja wielu kamer", syncNote: "Wpisz kod serwera i dołącz na każdym urządzeniu; dołączenie uruchamia również kamerę po uzyskaniu zgody. Gdy wszystkie kamery będą gotowe, przycisk Uruchom wszystkie kamery automatycznie rozpocznie zapis punktów po odliczaniu. Możesz też użyć dwóch klaśnięć na jednym urządzeniu. Strony muszą być widoczne, a urządzenia aktywne. Sygnały czasu nie zawierają obrazu ani dźwięku. Synchronizowane są czasy punktów, nie klatki sprzętowe.",
+      syncJoin: "Dołącz i przygotuj kamerę", syncStart: "Uruchom wszystkie kamery", syncStop: "Zatrzymaj wszystkie kamery", syncLeave: "Opuść grupę",
+      syncIdle: "Poza grupą. Punkty pozostają lokalne, dopóki ich nie zapiszesz.", syncWaiting: "Pomiar zegara serwera. Gotowe kamery:",
+      syncReady: "Gotowe. Uruchom wszystkie kamery lub włącz dwa klaśnięcia na jednym urządzeniu. Gotowe kamery:", syncCountdown: "Wspólny start za",
+      syncRecording: "Wspólne przechwytywanie punktów rozpoczęło się automatycznie; nie naciskaj osobnego przycisku startu. Szacowana niepewność czasu (ms):", syncError: "Błąd synchronizacji:",
+      syncSession: "Sesja", syncStopped: "Wspólne nagrywanie zakończone. Wyeksportuj lub zapisz punkty.",
+      deviceName: "Nazwa urządzenia", manageOpen: "Zarządzaj urządzeniami i plikami"
+    });
+    Object.assign(translations.ko, {
+      syncTitle: "다중 카메라 시간 동기화", syncNote: "각 기기에서 서버 코드를 입력하고 참여하세요. 권한을 허용하면 카메라도 켜집니다. 모든 카메라가 준비되면 모든 카메라 시작 버튼으로 카운트다운 후 점 기록이 자동으로 시작됩니다. 한 기기에서 두 번 박수로 시작할 수도 있습니다. 화면을 보이게 유지하고 기기를 깨워 두세요. 시간 신호에는 영상이나 소리가 없습니다. 점의 시간만 맞추며 하드웨어 프레임 동기화는 아닙니다.",
+      syncJoin: "이 카메라 참여 및 준비", syncStart: "모든 카메라 시작", syncStop: "모든 카메라 중지", syncLeave: "그룹 나가기",
+      syncIdle: "참여하지 않았습니다. 저장하기 전까지 점은 기기에 남습니다.", syncWaiting: "서버 시간 측정 중. 준비된 카메라:",
+      syncReady: "준비 완료. 모든 카메라 시작 또는 한 기기에서 박수 감지를 켜세요. 준비된 카메라:", syncCountdown: "공동 시작까지",
+      syncRecording: "공동 점 기록이 자동으로 시작되었습니다. 별도의 점 기록 시작 버튼을 누르지 마세요. 예상 시간 불확실성 (ms):", syncError: "시간 동기화 실패:",
+      syncSession: "세션", syncStopped: "공동 기록이 끝났습니다. 점을 내보내거나 저장하세요.",
+      deviceName: "기기 이름", manageOpen: "기기 및 업로드 관리"
     });
     let language = "en", statusKey = "loading", storageFailed = false;
     const t = (key) => translations[language][key];
@@ -361,6 +444,8 @@
     });
   </script>
   <script src="motion-tracker.js"></script>
+  <script src="camera-sync.js"></script>
+  <script src="camera-device.js"></script>
   <script type="module">
     let PoseLandmarker, FilesetResolver, DrawingUtils;
 
@@ -449,7 +534,6 @@
           renderLesson();
         }
       }
-      requestAnimationFrame(animateReference);
     }
 
     $("lessonPrevious").addEventListener("click", () => moveLesson(-1));
@@ -489,22 +573,85 @@
     document.addEventListener("languagechange", renderLesson);
     renderLesson();
     requestAnimationFrame(animateReference);
-    const skeleton = { recording: false, frames: [], start: 0, last: 0, nextSample: 0, status: "skeletonIdle", visibility: "bodyUnknown" };
+    const skeleton = { recording: false, frames: [], start: 0, last: 0, nextSample: 0, status: "skeletonIdle", visibility: "bodyUnknown", synchronization: null, capture: null };
     const MAX_SKELETON_SECONDS = 120;
     const MAX_SKELETON_FRAMES = 3600;
     const SKELETON_SAMPLE_INTERVAL = 1 / 24;
-    let localAvailable = false, localSaving = false, localStatus = "", localFilename = "";
+    let localAvailable = false, localSaving = false, localStatus = "", localFilename = "", startingCamera = false;
+    let sequenceServerAvailable = false;
     if (location.protocol === "https:" && /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(location.hostname)) {
       fetch("/api/local-server", { cache: "no-store" }).then(async (response) => {
         if (!response.ok) throw new Error(`Local server unavailable: ${response.status}`);
         const info = await response.json();
+        sequenceServerAvailable = info.sequenceMarkerSupported === true;
         if (info.available !== true) throw new Error("Unrecognized local server");
         localAvailable = true;
+        synchronization.allowCodeFreeCapture = info.captureRequiresCode === false;
+        if (synchronization.allowCodeFreeCapture) {
+          $("localSaveCode").hidden = true;
+          document.querySelector('label[for="localSaveCode"]').dataset.i18n = "homeCapture";
+          document.querySelector('label[for="localSaveCode"]').textContent = t("homeCapture");
+        }
         $("localSavePanel").hidden = false;
         renderSkeleton();
       }).catch((error) => console.error("Could not check the local recording server.", error));
     }
-    const clap = { phase: "idle", generation: 0, microphone: null, context: null, raf: 0 };
+    const clap = { phase: "idle", generation: 0, microphone: null, context: null, raf: 0, mode: "start", pending: null };
+    let sequenceMarkerStatus = "";
+    const synchronization = new KickitSync.CameraSync({
+      canCapture: () => Boolean(stream && stream.getVideoTracks().some((track) => track.readyState === "live") &&
+        landmarker && video.readyState >= 2 && !video.paused && !document.hidden && !localSaving &&
+        (!skeleton.recording || synchronization.phase === "recording") &&
+        (synchronization.phase !== "waiting" || !skeleton.frames.length || localStatus === "localSaved")),
+      onStart: (start, metadata) => { stopClap(); beginSkeleton(start, metadata); },
+      onStop: () => { stopClap(); finishSkeleton(); },
+      onChange: () => {
+        if (!synchronization.busy && clap.phase !== "idle" && clap.mode === "start") stopClap();
+        renderSkeleton();
+      }
+    });
+
+    function renderSync() {
+      const joined = synchronization.joined;
+      $("syncJoin").disabled = synchronization.busy || skeleton.recording || clap.phase !== "idle" ||
+        localSaving || startingCamera || !localAvailable || !landmarker || document.hidden;
+      $("syncStart").disabled = !synchronization.allReady || Boolean(synchronization.schedule);
+      $("syncStop").disabled = !joined || !synchronization.schedule;
+      $("syncLeave").disabled = !synchronization.busy;
+      $("localSaveCode").disabled = synchronization.busy;
+      $("cameraFacing").disabled = Boolean(stream) || startingCamera || skeleton.recording || synchronization.busy;
+      $("cameraZoom").disabled = !stream || skeleton.recording || synchronization.busy || startingCamera || localSaving;
+      $("deviceName").disabled = synchronization.busy;
+      let message = t("syncIdle");
+      if (joined) {
+        const count = `${synchronization.cameras.filter((camera) => camera.ready).length}/${synchronization.cameras.length}`;
+        message = `${t(synchronization.allReady ? "syncReady" : "syncWaiting")} ${count}`;
+        if (synchronization.phase === "scheduled") message = `${t("syncCountdown")} ${Math.max(0, (synchronization.schedule.localStartMs - performance.now()) / 1000).toFixed(1)} s`;
+        if (synchronization.phase === "recording") message = `${t("syncRecording")} ${synchronization.schedule.uncertaintyMs.toFixed(1)}`;
+        if (synchronization.schedule) message += ` · ${t("syncSession")}: ${synchronization.schedule.sessionId}`;
+      } else if (skeleton.synchronization) {
+        message = `${t("syncStopped")} · ${t("syncSession")}: ${skeleton.synchronization.sessionId}`;
+      }
+      if (synchronization.error) message = `${t("syncError")} ${synchronization.error}`;
+      $("syncStatus").textContent = message;
+    }
+    $("syncJoin").addEventListener("click", async () => {
+      if (skeleton.frames.length && !window.confirm(t("skeletonReplace"))) return;
+      try {
+        if (!stream && !await startCamera()) return;
+        const device = KickitDevice.identity($("deviceName").value);
+        $("deviceName").value = device.deviceName;
+        await synchronization.join($("localSaveCode").value.trim(), device);
+      }
+      catch (error) { synchronization.fail(error); }
+    });
+    const sharedCommand = async (action) => {
+      try { await synchronization.command(action); return true; }
+      catch (error) { console.error("Could not schedule shared capture.", error); return false; }
+    };
+    $("syncStart").addEventListener("click", () => void sharedCommand("start"));
+    $("syncStop").addEventListener("click", () => void sharedCommand("stop"));
+    $("syncLeave").addEventListener("click", () => synchronization.leave());
 
     function releaseMicrophone() {
       if (clap.raf) cancelAnimationFrame(clap.raf);
@@ -523,11 +670,21 @@
       releaseMicrophone();
     }
 
-    function beginSkeleton() {
+    function beginSkeleton(sharedStart = null, metadata = null) {
       localStatus = "";
       localFilename = "";
       skeleton.frames = [];
-      skeleton.start = stream ? performance.now() / 1000 : video.currentTime;
+      skeleton.start = sharedStart ?? (stream ? performance.now() / 1000 : video.currentTime);
+      skeleton.synchronization = metadata;
+      skeleton.sequenceEvents = [];
+      sequenceMarkerStatus = "";
+      skeleton.capture = { image_size: [video.videoWidth, video.videoHeight], rotation_degrees: 0,
+        mirrored: false, coordinate_space: "analysis-image", source_type: stream ? "camera" : "video" };
+      if (stream) {
+        const settings = stream.getVideoTracks()[0].getSettings();
+        skeleton.capture.facing_mode = settings.facingMode || $("cameraFacing").value;
+        if (Number.isFinite(settings.zoom)) skeleton.capture.zoom = settings.zoom;
+      }
       skeleton.last = skeleton.start;
       skeleton.nextSample = skeleton.start;
       skeleton.recording = true;
@@ -536,6 +693,11 @@
     }
 
     async function resetTrackingAndBegin(generation) {
+      if (synchronization.joined) {
+        stopClap();
+        await sharedCommand("start");
+        return;
+      }
       clap.phase = "resetting";
       releaseMicrophone();
       skeleton.status = "clapReset";
@@ -560,12 +722,32 @@
       }
     }
 
-    async function armClap() {
+    async function markSequence(first, second, generation) {
+      clap.phase = "marking"; releaseMicrophone();
+      const capture = skeleton.capture;
+      try {
+        if (!skeleton.recording) throw new Error("Point capture ended before the claps were marked.");
+        if (synchronization.joined) await synchronization.markSequenceClap(first, second);
+        else skeleton.sequenceEvents = [{ type: "double-clap", firstTimeSeconds: first / 1000 - skeleton.start,
+          timeSeconds: second / 1000 - skeleton.start, uncertaintyMs: 0, sourceParticipantId: "local" }];
+        if (capture === skeleton.capture) sequenceMarkerStatus = "clapMarked";
+      } catch (error) {
+        console.error("Could not mark the Poomsae sequence.", error);
+        if (capture === skeleton.capture) sequenceMarkerStatus = "clapMarkFailed";
+      } finally {
+        if (generation === clap.generation) { stopClap(); renderSkeleton(); }
+      }
+    }
+
+    async function armClap(mode = "start") {
       if (!stream || video.paused || !landmarker || clap.phase !== "idle") return;
-      if (skeleton.frames.length && !window.confirm(t("skeletonReplace"))) return;
+      if (mode === "mark" && !skeleton.recording) return;
+      if (mode === "start" && skeleton.frames.length && !window.confirm(t("skeletonReplace"))) return;
+      clap.mode = mode;
       const generation = ++clap.generation;
       clap.phase = "requesting";
-      skeleton.status = "clapRequest";
+      if (mode === "mark") sequenceMarkerStatus = "clapRequest";
+      else skeleton.status = "clapRequest";
       renderSkeleton();
       try {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -587,7 +769,8 @@
             if (generation !== clap.generation || clap.phase !== "listening") return;
             console.error("Microphone stream ended unexpectedly.");
             stopClap();
-            skeleton.status = "clapFailed";
+            if (mode === "mark") sequenceMarkerStatus = "clapMarkFailed";
+            else skeleton.status = "clapFailed";
             renderSkeleton();
           });
         });
@@ -597,7 +780,8 @@
         const samples = new Float32Array(analyser.fftSize);
         let baseline = 0.005, first = null, lastPeak = -Infinity, armed = true;
         clap.phase = "listening";
-        skeleton.status = "clapWaiting";
+        if (mode === "mark") sequenceMarkerStatus = "clapWaiting";
+        else skeleton.status = "clapWaiting";
         renderSkeleton();
         function listen(now) {
           if (generation !== clap.generation || clap.phase !== "listening") return;
@@ -605,16 +789,25 @@
           let sum = 0, peak = 0;
           for (const sample of samples) { sum += sample * sample; peak = Math.max(peak, Math.abs(sample)); }
           const rms = Math.sqrt(sum / samples.length);
-          if (first !== null && now - first > 1200) { first = null; skeleton.status = "clapWaiting"; renderSkeleton(); }
+          if (first !== null && now - first > 1200) {
+            first = null;
+            if (mode === "mark") sequenceMarkerStatus = "clapWaiting";
+            else skeleton.status = "clapWaiting";
+            renderSkeleton();
+          }
           if (armed && rms > Math.max(0.035, baseline * 3) && peak > 0.12 && now - lastPeak >= 180) {
             lastPeak = now;
             armed = false;
             if (first !== null && now - first >= 180 && now - first <= 1200) {
-              resetTrackingAndBegin(generation);
+              if (mode === "mark") {
+                clap.pending = markSequence(first, now, generation).finally(() => { clap.pending = null; renderSkeleton(); });
+              }
+              else void resetTrackingAndBegin(generation);
               return;
             }
             first = now;
-            skeleton.status = "clapFirst";
+            if (mode === "mark") sequenceMarkerStatus = "clapFirst";
+            else skeleton.status = "clapFirst";
             renderSkeleton();
           } else if (rms < Math.max(0.02, baseline * 2)) {
             armed = true;
@@ -627,7 +820,8 @@
         console.error("Could not start clap detection.", error);
         if (generation !== clap.generation) return;
         stopClap();
-        skeleton.status = "clapFailed";
+        if (mode === "mark") sequenceMarkerStatus = "clapMarkFailed";
+        else skeleton.status = "clapFailed";
         renderSkeleton();
       }
     }
@@ -635,23 +829,39 @@
     function renderSkeleton() {
       $("skeletonStatus").textContent = `${t(skeleton.status)} (${skeleton.frames.length})`;
       $("bodyVisibility").textContent = t(skeleton.visibility);
-      const busy = skeleton.recording || clap.phase !== "idle" || localSaving;
+      const captureBusy = skeleton.recording || clap.phase !== "idle" || localSaving;
+      const busy = captureBusy || synchronization.busy;
       $("skeletonStart").disabled = busy || !landmarker || video.readyState < 2 || video.paused;
-      $("clapStart").disabled = busy || !stream || !landmarker || video.readyState < 2 || video.paused;
+      $("clapStart").disabled = skeleton.recording || clap.phase !== "idle" || localSaving ||
+        synchronization.busy && (!synchronization.allReady || Boolean(synchronization.schedule)) ||
+        !stream || !landmarker || video.readyState < 2 || video.paused;
+      const marker = (skeleton.synchronization?.sequenceEvents || skeleton.sequenceEvents || [])[0];
+      $("clapMark").disabled = !skeleton.recording || clap.phase !== "idle" || Boolean(marker) ||
+        !stream || !landmarker || document.hidden || localSaving ||
+        synchronization.joined && (synchronization.phase !== "recording" || !sequenceServerAvailable);
+      $("clapCancel").disabled = clap.phase !== "listening" && clap.phase !== "requesting";
+      $("sequenceMarkerStatus").textContent = marker ? `${t("clapMarked")} ${marker.timeSeconds.toFixed(2)} s` :
+        sequenceMarkerStatus ? t(sequenceMarkerStatus) : "";
       $("skeletonStop").disabled = !busy;
-      $("skeletonExport").disabled = busy || !skeleton.frames.length;
-      $("skeletonClear").disabled = busy || !skeleton.frames.length;
-      $("localSave").disabled = busy || localSaving || !localAvailable || !skeleton.frames.length;
-      $("cam").disabled = localSaving || !landmarker;
-      $("file").disabled = localSaving;
-      $("reset").disabled = localSaving;
+      $("skeletonExport").disabled = captureBusy || Boolean(clap.pending) || !skeleton.frames.length;
+      $("skeletonClear").disabled = captureBusy || Boolean(clap.pending) || !skeleton.frames.length;
+      $("localSave").disabled = captureBusy || !localAvailable || !skeleton.frames.length;
+      $("cam").disabled = localSaving || startingCamera || synchronization.busy || !landmarker;
+      $("file").disabled = localSaving || synchronization.busy;
+      $("reset").disabled = localSaving || synchronization.busy;
       $("localSaveStatus").textContent = localStatus ? `${t(localStatus)}${localFilename ? ` ${localFilename}` : ""}` : "";
+      renderSync();
     }
 
     function finishSkeleton(reason = "skeletonDone") {
       if (!skeleton.recording) return;
+      stopClap();
       skeleton.recording = false;
       skeleton.status = skeleton.frames.length ? reason : "skeletonEmpty";
+      if (synchronization.schedule) {
+        void sharedCommand("stop");
+        synchronization.finishCapture(reason === "skeletonLimit" ? "capture-limit" : "local-stop");
+      }
       renderSkeleton();
       if (localAvailable && $("localAutoSave").checked && skeleton.frames.length) void saveToLocal();
     }
@@ -660,6 +870,10 @@
       stopClap();
       skeleton.recording = false;
       skeleton.frames = [];
+      skeleton.synchronization = null;
+      skeleton.capture = null;
+      skeleton.sequenceEvents = [];
+      sequenceMarkerStatus = "";
       skeleton.status = "skeletonIdle";
       localStatus = "";
       localFilename = "";
@@ -668,6 +882,12 @@
 
     function sampleSkeleton(result, now) {
       if (!skeleton.recording) return;
+      if (video.videoWidth !== skeleton.capture.image_size[0] || video.videoHeight !== skeleton.capture.image_size[1]) {
+        console.error("Capture stopped: analysis image dimensions changed.");
+        finishSkeleton("skeletonProfileChanged");
+        return;
+      }
+      if (skeleton.synchronization && now < skeleton.start) return;
       if (now < skeleton.last) { finishSkeleton("skeletonSeek"); return; }
       skeleton.last = now;
       if (now - skeleton.start >= MAX_SKELETON_SECONDS || skeleton.frames.length >= MAX_SKELETON_FRAMES) {
@@ -688,14 +908,29 @@
 
     document.addEventListener("languagechange", renderSkeleton);
     $("skeletonStart").addEventListener("click", () => {
-      if (!landmarker || video.readyState < 2 || video.paused || clap.phase !== "idle") return;
+      if (!landmarker || video.readyState < 2 || video.paused || clap.phase !== "idle" || synchronization.busy) return;
       if (skeleton.frames.length && !window.confirm(t("skeletonReplace"))) return;
       beginSkeleton();
     });
-    $("clapStart").addEventListener("click", armClap);
+    $("clapStart").addEventListener("click", () => void armClap("start"));
+    $("clapMark").addEventListener("click", () => void armClap("mark"));
+    $("clapCancel").addEventListener("click", () => {
+      stopClap(); sequenceMarkerStatus = "clapCancelled"; renderSkeleton();
+    });
     $("skeletonStop").addEventListener("click", () => {
-      if (clap.phase !== "idle") { stopClap(); skeleton.status = "clapCancelled"; renderSkeleton(); }
-      else finishSkeleton();
+      if (synchronization.busy) {
+        stopClap();
+        if (synchronization.schedule) void sharedCommand("stop").then((success) => {
+          if (!success && synchronization.schedule) synchronization.finishCapture("local-stop-connection-lost");
+        });
+        else synchronization.leave();
+        return;
+      }
+      if (clap.phase !== "idle") {
+        stopClap();
+        if (!skeleton.recording) { skeleton.status = "clapCancelled"; renderSkeleton(); return; }
+      }
+      finishSkeleton();
     });
     $("skeletonClear").addEventListener("click", clearSkeleton);
     function skeletonData() {
@@ -704,6 +939,9 @@
         version: 1,
         model: "MediaPipe Pose Landmarker Full",
         coordinates: { landmarks: "normalized image coordinates", worldLandmarks: "estimated world coordinates in meters" },
+        ...(skeleton.capture ? { capture: skeleton.capture } : {}),
+        ...(skeleton.synchronization ? { synchronization: skeleton.synchronization } : {}),
+        ...(!skeleton.synchronization && skeleton.sequenceEvents?.length ? { sequenceEvents: skeleton.sequenceEvents } : {}),
         frames: skeleton.frames
       };
     }
@@ -712,17 +950,39 @@
       download("pose-landmarks.json", JSON.stringify(skeletonData(), null, 2), "application/json");
     });
     async function saveToLocal() {
+      if (clap.pending) await clap.pending;
       if (!localAvailable || localSaving || skeleton.recording || clap.phase !== "idle" || !skeleton.frames.length) return;
+      if (skeleton.frames.length < 2) {
+        localStatus = "localTooFew";
+        localFilename = "";
+        renderSkeleton();
+        return;
+      }
       localSaving = true;
       localStatus = "localSaving";
       localFilename = "";
       renderSkeleton();
       try {
-        const response = await fetch("/api/recordings", {
+        const device = KickitDevice.identity($("deviceName").value);
+        const options = {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-KickIt-Code": $("localSaveCode").value.trim() },
+          headers: { "Content-Type": "application/json", "X-KickIt-Code": $("localSaveCode").value.trim(),
+            "X-KickIt-Device": device.deviceId, "X-KickIt-Device-Name": encodeURIComponent(device.deviceName) },
           body: JSON.stringify(skeletonData())
-        });
+        };
+        let response;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            response = await KickitSync.withTimeout(signal => fetch("/api/recordings", { ...options, signal }), 30000);
+            if (response.status < 500 || attempt === 2) break;
+            console.error(`Point save failed with HTTP ${response.status}; retrying.`);
+          } catch (error) {
+            console.error("Point save request failed.", error);
+            if (attempt === 2) throw error;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+        if (!response) throw new Error("Point save did not receive a response.");
         if (!response.ok) throw new Error(`Local save failed: ${response.status}`);
         const result = await response.json();
         if (typeof result.file !== "string" || !/^pose-landmarks-[a-zA-Z0-9-]+\.json$/.test(result.file)) throw new Error("Unexpected save response");
@@ -738,7 +998,7 @@
     }
     $("localSave").addEventListener("click", saveToLocal);
     window.addEventListener("beforeunload", (event) => {
-      if (localSaving) { event.preventDefault(); event.returnValue = ""; }
+      if (localSaving || skeleton.frames.length && localStatus !== "localSaved") { event.preventDefault(); event.returnValue = ""; }
     });
     video.addEventListener("play", renderSkeleton);
     video.addEventListener("loadeddata", renderSkeleton);
@@ -875,7 +1135,8 @@
       if (video.currentTime === lastVideoTime && !stream) return;
       lastVideoTime = video.currentTime;
       if (overlay.width !== video.videoWidth) { overlay.width = video.videoWidth; overlay.height = video.videoHeight; }
-      const result = landmarker.detectForVideo(video, performance.now());
+      const detectionTimeMs = performance.now();
+      const result = landmarker.detectForVideo(video, detectionTimeMs);
       const points = result.landmarks[0];
       const bodyVisible = points && [0,11,12,13,14,15,16,23,24,25,26,27,28].every((i) => {
         const point = points[i];
@@ -883,8 +1144,9 @@
       });
       const bodyVisibility = bodyVisible ? "bodyVisible" : "bodyMissing";
       if (skeleton.visibility !== bodyVisibility) { skeleton.visibility = bodyVisibility; renderSkeleton(); }
-      sampleSkeleton(result, stream ? performance.now() / 1000 : video.currentTime);
-      if (stream) {
+      synchronization.tick();
+      sampleSkeleton(result, stream ? detectionTimeMs / 1000 : video.currentTime);
+      if (stream && !$("lessonPanel").hidden) {
         drawSkeleton($("studentSkeleton"), points, false);
         const allVisible = points && [11,12,15,16,23,24,27,28].every((i) => (points[i].visibility ?? 0) > 0.5);
         lesson.visibility = allVisible ? "lessonVisible" : "lessonNotVisible";
@@ -904,12 +1166,15 @@
     }
 
     function stopStream() {
+      if (synchronization.busy) synchronization.leave("camera-stopped");
       if (clap.phase !== "idle") {
         stopClap();
         skeleton.status = "clapCancelled";
       }
       if (stream) finishSkeleton();
       if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+      $("cameraZoomPanel").hidden = true;
+      $("cameraLensStatus").textContent = "";
       skeleton.visibility = "bodyUnknown";
       $("stop").disabled = true;
       lesson.visibility = "lessonNoCamera";
@@ -938,12 +1203,28 @@
       video.onloadedmetadata = () => { video.playbackRate = Number($("rate").value); setStatus("videoLoaded"); };
     });
     $("rate").addEventListener("change", () => { video.playbackRate = Number($("rate").value); });
-    $("cam").addEventListener("click", async () => {
+    async function startCamera() {
+      if (startingCamera) return false;
       if (skeleton.recording && localAvailable && $("localAutoSave").checked) { window.alert(t("localFinishFirst")); return; }
       if ((skeleton.recording || skeleton.frames.length) && !window.confirm(t("skeletonReplace"))) return;
+      startingCamera = true;
+      renderSkeleton();
       try {
         stopStream(); resetAnalysis();
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, frameRate: 60 }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 },
+          frameRate: { ideal: 60 }, facingMode: { ideal: $("cameraFacing").value } }, audio: false });
+        const track = stream.getVideoTracks()[0];
+        const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+        const zoom = capabilities.zoom;
+        $("cameraZoomPanel").hidden = !(zoom && Number.isFinite(zoom.min) && Number.isFinite(zoom.max) && zoom.max > zoom.min);
+        $("cameraLensStatus").textContent = $("cameraZoomPanel").hidden ? t("cameraZoomUnavailable") : "";
+        if (!$("cameraZoomPanel").hidden) {
+          $("cameraZoom").min = zoom.min;
+          $("cameraZoom").max = zoom.max;
+          $("cameraZoom").step = zoom.step || .1;
+          $("cameraZoom").value = track.getSettings().zoom ?? zoom.min;
+          $("cameraZoomValue").textContent = `${$("cameraZoom").value}×`;
+        }
         const cameraStream = stream;
         cameraStream.getVideoTracks().forEach((track) => track.addEventListener("ended", () => {
           if (stream !== cameraStream) return;
@@ -955,17 +1236,43 @@
         video.srcObject = stream;
         await video.play();
         $("stop").disabled = false;
+        return true;
       } catch (err) {
         console.error("Camera error:", err);
         stopStream();
         setStatus("cameraError");
+        return false;
+      } finally {
+        startingCamera = false;
+        renderSkeleton();
+      }
+    }
+    $("cam").addEventListener("click", () => void startCamera());
+    $("cameraZoom").addEventListener("change", async () => {
+      if (!stream || skeleton.recording || synchronization.busy || localSaving) return;
+      const track = stream.getVideoTracks()[0];
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: Number($("cameraZoom").value) }] });
+        $("cameraZoom").value = track.getSettings().zoom ?? $("cameraZoom").value;
+        $("cameraZoomValue").textContent = `${$("cameraZoom").value}×`;
+        $("cameraLensStatus").textContent = "";
+      } catch (error) {
+        console.error("Could not apply camera zoom.", error);
+        $("cameraLensStatus").textContent = t("cameraZoomFailed");
+        $("cameraZoom").value = track.getSettings().zoom ?? $("cameraZoom").min;
       }
     });
     $("stop").addEventListener("click", () => { stopStream(); setStatus("cameraStopped"); });
     function cancelClapOnHide() {
+      if (synchronization.phase === "recording") {
+        synchronization.error = "Camera page hidden; capture may pause. Keep it visible and check saved points.";
+        if (skeleton.synchronization) skeleton.synchronization.pageHidden = true;
+      }
       if (clap.phase === "idle") return;
+      const marking = clap.mode === "mark";
       stopClap();
-      skeleton.status = "clapCancelled";
+      if (marking) sequenceMarkerStatus = "clapCancelled";
+      else skeleton.status = "clapCancelled";
       renderSkeleton();
     }
     window.addEventListener("pagehide", cancelClapOnHide);

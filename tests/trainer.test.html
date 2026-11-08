@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Trainer contracts</title>
+<pre id="result"></pre>
+<script src="../motion-tracker.js"></script><script src="../trainer-core.js"></script>
+<script>
+(() => {
+  const assert = (value, message) => { if (!value) throw Error(message); };
+  const frame = timeSeconds => {
+    const points = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
+    for (const [a, b, y] of [[11, 12, -.5], [13, 14, -.25], [15, 16, 0], [23, 24, 0], [25, 26, .4], [27, 28, .8]]) {
+      points[a] = { x: -.15, y, z: 0, visibility: 1 };
+      points[b] = { x: .15, y, z: 0, visibility: 1 };
+    }
+    return { timeSeconds, worldLandmarks: points, landmarks: points.map(p => ({ ...p, x: .5 + p.x, y: .4 + p.y / 2 })) };
+  };
+  const recording = { format: "kickit-pose-landmarks", version: 1, frames: Array.from({ length: 61 }, (_, i) => frame(i / 10)) };
+  const core = KickitTrainer, target = core.canonical(frame(0));
+  assert(core.compare(target, core.canonical(frame(0), true)).matched, "Mirror symmetric pose rejected");
+  const raised = frame(0);
+  raised.worldLandmarks[13].y = -.8; raised.worldLandmarks[15].y = -1;
+  const mirrored = frame(0);
+  mirrored.worldLandmarks[14].y = -.8; mirrored.worldLandmarks[16].y = -1;
+  assert(core.compare(core.canonical(raised), core.canonical(mirrored, true)).matched, "Anatomical mirror mapping failed");
+  assert(!core.compare(core.canonical(raised), core.canonical(raised, true)).matched, "Asymmetric wrong-side pose accepted");
+  const correction = core.compare(core.canonical(raised), target).errors.find(e => e.key === "leftArm");
+  assert(correction.degrees > 30 && correction.hint === "raise", "Raised-arm correction direction incorrect");
+  const invisible = frame(0); invisible.landmarks[15].visibility = .1;
+  assert(core.canonical(invisible) === null, "Occluded wrist accepted");
+  const outside = frame(0); outside.landmarks[27].y = 1.1;
+  assert(core.canonical(outside) === null, "Out-of-frame ankle accepted");
+  const shifted = frame(0);
+  shifted.worldLandmarks = shifted.worldLandmarks.map(p => ({ ...p, x: p.x * 2 + 8, y: p.y * 2 + 2, z: p.z * 2 + 5 }));
+  assert(core.compare(target, core.canonical(shifted)).matched, "Translation/scale affected comparison");
+  const rotated = frame(0);
+  rotated.worldLandmarks = rotated.worldLandmarks.map(p => ({ ...p, x: p.z, z: -p.x }));
+  assert(core.compare(target, core.canonical(rotated)).matched, "Facing affected body-relative comparison");
+  assert(!core.compare(target, null).matched, "Missing student accepted");
+  const lesson = new core.Lesson(recording, [{ start: 0, end: .4 }, { start: 1, end: 1.4 }]);
+  lesson.demonstrate();
+  for (let t = 0; t <= 500; t += 100) lesson.tick(t);
+  assert(lesson.state === "wait" && lesson.index === 0, "Demonstration advanced without student");
+  for (let t = 500; t <= 1300; t += 100) lesson.observe(frame(0), t);
+  assert(lesson.index === 0, "Advanced before 900 ms hold");
+  lesson.observe(frame(0), 1400);
+  assert(lesson.index === 1 && lesson.state === "show", "Continuous hold did not advance");
+  lesson.demonstrate(.5);
+  lesson.tick(2000); lesson.tick(2200);
+  assert(Math.abs(lesson.position - 1.1) < 1e-8, "Slow demonstration speed incorrect");
+  lesson.state = "wait"; lesson.observe(frame(0), 2500); lesson.observe(frame(0), 3500);
+  assert(lesson.state === "wait", "Stale observations satisfied hold");
+  lesson.observe(invisible, 3600);
+  assert(lesson.holdMs === 0, "Occlusion counted as matching time");
+  lesson.observe(invisible, 3900);
+  assert(lesson.holdSince === null, "Long occlusion did not reset hold");
+  lesson.pause(); lesson.observe(frame(0), 4500);
+  assert(lesson.state === "paused", "Paused lesson advanced");
+  lesson.next(); assert(lesson.state === "done", "Final skip did not complete");
+  const noisy = frame(0);
+  noisy.worldLandmarks[13].z = .4; noisy.worldLandmarks[15].z = .8;
+  assert(!core.compare(target, core.canonical(noisy), 45).matched &&
+    core.compare(target, core.canonical(noisy), 60).matched, "Easy mode did not reduce unreliable depth");
+  assert(!core.compare(core.canonical(raised), core.canonical(raised, true), 60).matched,
+    "Easy mode accepted wrong-side opposite arm");
+  const uncertain = frame(0); uncertain.landmarks[15].visibility = .4;
+  assert(core.canonical(uncertain) === null && core.canonical(uncertain, false, .35),
+    "Easy confidence threshold did not retain moderately visible wrist");
+  assert(core.canonical(invisible, false, .35) === null, "Easy mode invented hidden wrist");
+  const tolerant = new core.Lesson(recording, [{ start: 0, end: .4 }, { start: 1, end: 1.4 }]);
+  tolerant.state = "wait";
+  for (let n = 0; n <= 500; n += 100) tolerant.observe(frame(0), n, 60);
+  assert(tolerant.holdMs === 500, "Matching time accumulation incorrect");
+  tolerant.observe(invisible, 600, 60);
+  tolerant.observe(frame(0), 700, 60);
+  assert(tolerant.holdMs === 500, "Brief dropout counted as match or reset progress");
+  for (let n = 800; n <= 1000; n += 100) tolerant.observe(frame(0), n, 60);
+  assert(tolerant.index === 0 && tolerant.holdMs === 800, "Advanced before 900 ms of measured match");
+  tolerant.observe(frame(0), 1100, 60);
+  assert(tolerant.index === 1, "Brief dropout blocked eventual advance");
+  const steps = core.steps(recording);
+  assert(steps.length > 1 && steps.some(step => step.automaticStop), "Stationary segmentation failed");
+  const gapped = { ...recording, frames: recording.frames.filter(f => f.timeSeconds < 2 || f.timeSeconds > 4) };
+  const gapSteps = core.steps(gapped);
+  assert(gapSteps.every(step => step.end < 2 || step.start > 4), "Step crossed missing interval");
+  let rejected = false;
+  try { core.validateStep(gapped, 1, 5); } catch { rejected = true; }
+  assert(rejected, "Editing across a gap accepted");
+  core.validateStep(recording, .1, 1.1);
+  const prepared = core.prepare({ ...recording, fusion: { method: "test" } });
+  assert(prepared.frames.length === 21 && recording.frames.length === 61, "Preparation mutated originals or retained wrong sample count");
+  const readyFrame = time => {
+    const f = frame(time);
+    for (const i of [29, 30]) f.worldLandmarks[i] = { ...f.worldLandmarks[i - 2] };
+    for (const i of [31, 32]) f.worldLandmarks[i] = { ...f.worldLandmarks[i - 4], z: .15 };
+    return f;
+  };
+  assert(core.isBasicJunbi(readyFrame(0)), "Basic low-fist parallel-foot junbi not recognized");
+  const fistsHigh = readyFrame(0); fistsHigh.worldLandmarks[15].y = -.7;
+  assert(!core.isBasicJunbi(fistsHigh), "Raised hand misclassified as junbi");
+  const crossedFeet = readyFrame(0); crossedFeet.worldLandmarks[32].z = -.15;
+  assert(!core.isBasicJunbi(crossedFeet), "Opposite foot directions misclassified as parallel junbi");
+  const sequence = { ...recording, sequenceEvents: [{
+    type: "double-clap", firstTimeSeconds: 1, timeSeconds: 1.5, uncertaintyMs: 10, sourceParticipantId: "camera-a"
+  }], frames: Array.from({ length: 131 }, (_, i) => {
+    const t = i / 10, f = readyFrame(t);
+    if (t < 2 || t >= 4 && t < 9 || t > 11) {
+      f.worldLandmarks[15].y = -.8; f.worldLandmarks[16].y = -.8;
+    }
+    return f;
+  }) };
+  const proposal = core.analyzeSequence(sequence);
+  assert(proposal.start > 1.5 && proposal.start < 2.1, "Claps included or opening movement lost");
+  assert(proposal.end > 9.8 && proposal.end < 11.1, "Closing junbi hold not retained or trailing footage retained");
+  assert(proposal.warnings.includes("reviewRequired") && !sequence.sequenceTrim, "Unconfirmed trim applied");
+  const trimmed = core.trimSequence(sequence, proposal.start, proposal.end);
+  assert(trimmed.frames.length < sequence.frames.length && sequence.frames.length === 131 &&
+    trimmed.frames[0].timeSeconds === proposal.start && trimmed.sequenceTrim.confirmed, "Trim changed originals/timeline");
+  assert(core.analyzeSequence(recording).warnings.includes("noClap"), "Old recording invented clap");
+  const noEnd = { ...sequence, frames: sequence.frames.filter(f => f.timeSeconds < 8.5) };
+  assert(core.analyzeSequence(noEnd).end === null, "Missing closing junbi silently cut");
+  const multiple = { ...sequence, frames: sequence.frames.map(f => {
+    if (f.timeSeconds > 5 && f.timeSeconds < 6.5) return readyFrame(f.timeSeconds);
+    return f;
+  }) };
+  // Opening to the internal ready posture is too short to serve as a closing boundary.
+  assert(core.analyzeSequence(multiple).end > 9, "Internal ready posture cut valid performance");
+  const invalidEvent = { ...sequence, sequenceEvents: [{ ...sequence.sequenceEvents[0], timeSeconds: 1.01 }] };
+  assert(!KickitMotion.validate(invalidEvent), "Invalid clap interval accepted");
+  document.getElementById("result").textContent = "PASS";
+})();
+</script></html>

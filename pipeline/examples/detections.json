@@ -1,0 +1,10 @@
+{
+  "format": "kickit-detections",
+  "version": 1,
+  "camera_id": "cam-front",
+  "profile": {"id": "front-lens-fixed", "image_size": [1280, 720], "rotation_degrees": 0, "mirrored": false},
+  "frames": [
+    {"timeSeconds": 0.1, "joints": {"left_hip": {"xy": [520, 440], "confidence": 0.98}, "right_hip": {"xy": [610, 440], "confidence": 0.97}}},
+    {"timeSeconds": 0.15, "ambiguous": true, "joints": {}}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "calibration_id": "replace-with-physical-setup-id",
+  "board": {
+    "dictionary": "DICT_5X5_100",
+    "squares_x": 7,
+    "squares_y": 5,
+    "square_meters": 0.04,
+    "marker_meters": 0.03
+  },
+  "max_reprojection_px": 3,
+  "cameras": [
+    {
+      "id": "cam-front",
+      "profile": {"id": "front-lens-fixed", "image_size": [1280, 720], "rotation_degrees": 0, "mirrored": false},
+      "images": [{"shot_id": "shared-pose-01", "path": "calibration/front-01.png"}]
+    },
+    {
+      "id": "cam-side",
+      "profile": {"id": "side-lens-fixed", "image_size": [1280, 720], "rotation_degrees": 0, "mirrored": false},
+      "images": [{"shot_id": "shared-pose-01", "path": "calibration/side-01.png"}]
+    }
+  ]
+}

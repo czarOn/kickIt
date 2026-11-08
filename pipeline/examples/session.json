@@ -1,0 +1,25 @@
+{
+  "format": "kickit-session",
+  "version": 1,
+  "session_id": "replace-with-recording-session-id",
+  "calibration": "calibration.json",
+  "fps": 30,
+  "cameras": [
+    {
+      "id": "cam-front",
+      "type": "pose-json",
+      "path": "front.json",
+      "profile": {"id": "front-lens-fixed", "image_size": [1280, 720], "rotation_degrees": 0, "mirrored": false},
+      "time_offset_seconds": 0,
+      "time_scale": 1
+    },
+    {
+      "id": "cam-side",
+      "type": "video",
+      "path": "side.mp4",
+      "profile": {"id": "side-lens-fixed", "image_size": [1280, 720], "rotation_degrees": 0, "mirrored": false},
+      "time_offset_seconds": 0,
+      "time_scale": 1
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Camera device identity tests</title>
+<pre id="result">Running...</pre>
+<script src="../camera-device.js"></script>
+<script>
+  (() => {
+    const keys = ["kickit-device-id", "kickit-device-name"];
+    const previous = keys.map(key => localStorage.getItem(key));
+    const uuidDescriptor = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    const assert = (value, message) => { if (!value) throw new Error(message); };
+    try {
+      keys.forEach(key => localStorage.removeItem(key));
+      const first = KickitDevice.identity("Test camera 1");
+      const second = KickitDevice.identity();
+      assert(first.deviceId === second.deviceId && second.deviceName === first.deviceName, "browser identity was not persisted");
+      assert(KickitDevice.identity("Test camera 2").deviceId === first.deviceId, "renaming changed device ID");
+      let invalid = false;
+      try { KickitDevice.identity("x".repeat(61)); } catch { invalid = true; }
+      assert(invalid, "long name accepted");
+      localStorage.setItem("kickit-device-id", "invalid");
+      invalid = false;
+      try { KickitDevice.identity(); } catch { invalid = true; }
+      assert(invalid, "invalid identity silently replaced");
+      Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
+      localStorage.removeItem("kickit-device-id");
+      const fallback = KickitDevice.identity("Older Safari");
+      assert(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(fallback.deviceId),
+        "fallback did not generate a valid UUID v4");
+      assert(KickitDevice.identity().deviceId === fallback.deviceId, "fallback identity was not persisted");
+      localStorage.removeItem("kickit-device-id");
+      assert(KickitDevice.identity().deviceId !== fallback.deviceId, "fallback reused a generated UUID");
+      document.getElementById("result").textContent = "PASS";
+    } catch (error) {
+      document.getElementById("result").textContent = `FAIL: ${error.message}`;
+      throw error;
+    } finally {
+      if (uuidDescriptor) Object.defineProperty(crypto, "randomUUID", uuidDescriptor);
+      else delete crypto.randomUUID;
+      keys.forEach((key, index) => {
+        if (previous[index] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous[index]);
+      });
+    }
+  })();
+</script>

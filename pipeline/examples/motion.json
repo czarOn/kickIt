@@ -1,0 +1,13 @@
+{
+  "format": "kickit-motion",
+  "version": 1,
+  "session_id": "illustrative-not-a-recording",
+  "world": {"units": "meters", "axes": "right-handed-z-up", "extrinsics": "world-to-camera"},
+  "fps": 20,
+  "frames": [
+    {"timeSeconds": 0.1, "joints": {"left_hip": {"xyz": [0.12, 0, 1], "status": "observed", "inliers": ["cam-front", "cam-side"], "reprojection_px": 0.5},
+      "right_hip": {"xyz": [-0.12, 0, 1], "status": "observed", "inliers": ["cam-front", "cam-side"], "reprojection_px": 0.4}}},
+    {"timeSeconds": 0.15, "joints": {"left_hip": {"xyz": null, "status": "missing", "inliers": [], "reprojection_px": null, "reason": "fewer-than-two-views"},
+      "right_hip": {"xyz": null, "status": "missing", "inliers": [], "reprojection_px": null, "reason": "fewer-than-two-views"}}}
+  ]
+}

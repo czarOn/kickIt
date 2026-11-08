@@ -1,0 +1,36 @@
+@baseUrl = https://192.168.50.154:8443
+@code = REPLACE_WITH_CURRENT_LOCAL_ACCESS_CODE
+@participantId = REPLACE_WITH_JOINED_CAMERA_ID
+@file = REPLACE_WITH_COMPLETED_UPLOAD_FILENAME
+
+### Issue HttpOnly management cookie (one hour).
+POST {{baseUrl}}/api/manage/login
+Origin: {{baseUrl}}
+X-KickIt-Code: {{code}}
+
+### List joined cameras and persisted file attribution.
+GET {{baseUrl}}/api/manage/
+X-KickIt-Code: {{code}}
+
+### Preview, with video byte-range support.
+GET {{baseUrl}}/api/manage/files/{{file}}
+X-KickIt-Code: {{code}}
+
+### Download.
+GET {{baseUrl}}/api/manage/files/{{file}}?download=true
+X-KickIt-Code: {{code}}
+
+### Disconnect a joined camera.
+POST {{baseUrl}}/api/manage/disconnect/{{participantId}}
+Origin: {{baseUrl}}
+X-KickIt-Code: {{code}}
+
+### Permanently delete only the named completed upload.
+DELETE {{baseUrl}}/api/manage/files/{{file}}
+Origin: {{baseUrl}}
+X-KickIt-Code: {{code}}
+
+### Clear management cookie.
+POST {{baseUrl}}/api/manage/logout
+Origin: {{baseUrl}}
+X-KickIt-Code: {{code}}

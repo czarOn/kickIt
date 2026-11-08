@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KickIt devices and uploads</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { max-width: 1000px; margin: 32px auto; padding: 0 18px; background: #0f141b; color: #e8eef5; line-height: 1.5; }
+    section { padding: 16px; margin: 16px 0; background: #1a222c; border-radius: 8px; }
+    input, button { font: inherit; padding: 8px; margin: 4px; }
+    button { cursor: pointer; }
+    a { color: #8ac9ed; }
+    li { margin-bottom: 12px; overflow-wrap: anywhere; }
+    video { width: 100%; max-height: 65vh; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
+    .muted { color: #b9c7d6; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Devices and uploads</h1>
+  <p>Private LAN management. Anyone with the server code can view, download and delete uploaded files.
+    Device names identify browser profiles, not verified people.</p>
+  <form id="login">
+    <label>Server access code <input id="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="off"></label>
+    <button id="connect" type="submit">Open panel</button>
+  </form>
+  <div id="controls" hidden>
+    <button id="refresh">Refresh</button><button id="logout">Sign out</button>
+    <p class="muted">Refreshes every three seconds. Disconnecting a camera may stop the whole shared capture.
+      Deletion is permanent. Older files without device attribution appear under Unknown device.</p>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="devices"></div>
+  <section id="preview" hidden>
+    <h2 id="previewTitle"></h2>
+    <button id="closePreview">Close preview</button>
+    <video id="movie" controls playsinline preload="metadata" hidden></video>
+    <pre id="points" hidden></pre>
+  </section>
+  <p><a href="/pose.html">Camera capture</a> · <a href="/upload.html">Upload movies</a></p>
+  <script src="/camera-sync.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let authenticated = false, refreshing = false, acting = false, previewFile = null, previewGeneration = 0, viewGeneration = 0;
+    async function api(path, options = {}) {
+      const response = await KickitSync.withTimeout(signal =>
+        fetch(`/api/manage${path}`, { ...options, cache: "no-store", signal }), 15000);
+      if (!response.ok) {
+        if (response.status === 401) {
+          viewGeneration++;
+          authenticated = false;
+          $("login").hidden = false;
+          $("controls").hidden = true;
+          $("devices").replaceChildren();
+          closePreview();
+          throw new Error("Access code is incorrect or the management session expired. Sign in with the current server code.");
+        }
+        const body = await response.text();
+        throw new Error(`Request failed (HTTP ${response.status}): ${body}`);
+      }
+      return response;
+    }
+    function error(message, failure) {
+      console.error(message, failure);
+      $("status").textContent = `${message}: ${failure.message}`;
+    }
+    function closePreview() {
+      previewGeneration++;
+      previewFile = null;
+      $("movie").pause();
+      $("movie").removeAttribute("src");
+      $("movie").load();
+      $("preview").hidden = true;
+      $("points").textContent = "";
+    }
+    async function preview(file) {
+      closePreview();
+      previewFile = file.file;
+      const generation = previewGeneration;
+      $("preview").hidden = false;
+      $("previewTitle").textContent = file.originalName || file.file;
+      $("movie").hidden = file.file.endsWith(".json");
+      $("points").hidden = !file.file.endsWith(".json");
+      const url = `/files/${encodeURIComponent(file.file)}`;
+      if (!file.file.endsWith(".json")) {
+        $("movie").src = "/api/manage" + url;
+        return;
+      }
+      $("points").textContent = "Loading point data...";
+      try {
+        const response = await api(url);
+        const text = await response.text();
+        if (generation === previewGeneration) $("points").textContent = text.slice(0, 8000) +
+          (text.length > 8000 ? "\n... Preview limited to 8,000 characters. Download to inspect the full recording." : "");
+      } catch (failure) { error("Preview failed", failure); }
+    }
+    async function action(path, method, confirmation, file = null) {
+      if (acting || !confirm(confirmation)) return;
+      acting = true;
+      viewGeneration++;
+      try {
+        await api(path, { method });
+        if (file && previewFile === file) closePreview();
+        $("status").textContent = "Action completed.";
+        await refresh();
+      } catch (failure) { error("Action failed", failure); }
+      finally { acting = false; }
+    }
+    const button = (text, callback) => {
+      const element = document.createElement("button");
+      element.textContent = text;
+      element.addEventListener("click", callback);
+      return element;
+    };
+    function render(data) {
+      const groups = new Map();
+      const group = (id, name) => {
+        const key = id || "unknown";
+        if (!groups.has(key)) groups.set(key, { id, name: name || (id ? `Camera ${id.slice(0, 6)}` : "Unknown device"), cameras: [], uploads: [] });
+        return groups.get(key);
+      };
+      data.cameras.forEach(camera => group(camera.deviceId || camera.participantId, camera.deviceName).cameras.push(camera));
+      data.uploads.forEach(file => group(file.deviceId, file.deviceName).uploads.push(file));
+      const nodes = [];
+      for (const entry of groups.values()) {
+        const section = document.createElement("section"), heading = document.createElement("h2");
+        heading.textContent = entry.name;
+        section.appendChild(heading);
+        const identity = document.createElement("p");
+        identity.className = "muted";
+        identity.textContent = entry.id ? `Device ID: ${entry.id}` : "Uploaded before attribution was available, or by a client without device identity.";
+        section.appendChild(identity);
+        for (const camera of entry.cameras) {
+          const row = document.createElement("p");
+          row.textContent = `Joined camera ${camera.participantId.slice(0, 8)}: ${camera.ready ? "ready" : "not ready"} `;
+          row.appendChild(button("Disconnect", () => action(`/disconnect/${encodeURIComponent(camera.participantId)}`, "POST",
+            "Disconnect this camera? A pending shared start will be cancelled or an active shared capture may stop on all cameras.")));
+          section.appendChild(row);
+        }
+        if (!entry.cameras.length) {
+          const offline = document.createElement("p"); offline.textContent = "Not joined to camera timing."; section.appendChild(offline);
+        }
+        const list = document.createElement("ul");
+        for (const file of entry.uploads) {
+          const item = document.createElement("li"), description = document.createElement("div");
+          description.textContent = `${file.originalName || file.file} · ${(file.bytes / 1000000).toFixed(2)} MB · ${new Date(file.uploadedAt).toLocaleString()}`;
+          item.appendChild(description);
+          if (file.originalName) { const name = document.createElement("small"); name.textContent = file.file; item.appendChild(name); }
+          item.appendChild(button("Preview", () => void preview(file)));
+          const download = document.createElement("a");
+          download.textContent = "Download";
+          download.href = `/api/manage/files/${encodeURIComponent(file.file)}?download=true`;
+          item.appendChild(download);
+          item.appendChild(button("Delete", () => action(`/files/${encodeURIComponent(file.file)}`, "DELETE",
+            `Permanently delete ${file.originalName || file.file} from the server? This cannot be undone.`, file.file)));
+          list.appendChild(item);
+        }
+        section.appendChild(list);
+        if (!entry.uploads.length) { const empty = document.createElement("p"); empty.textContent = "No completed uploads."; section.appendChild(empty); }
+        nodes.push(section);
+      }
+      $("devices").replaceChildren(...nodes);
+      if (!nodes.length) $("devices").textContent = "No joined cameras or completed uploads.";
+    }
+    async function refresh() {
+      if (!authenticated || refreshing) return;
+      refreshing = true;
+      const generation = viewGeneration;
+      try {
+        const data = await (await api("/")).json();
+        if (!Array.isArray(data.cameras) || !Array.isArray(data.uploads)) throw new Error("Invalid management response.");
+        if (!authenticated || generation !== viewGeneration) return;
+        render(data);
+        $("status").textContent = `${data.cameras.length} joined cameras · ${data.uploads.length} completed uploads`;
+      } catch (failure) { error("Could not refresh panel", failure); }
+      finally { refreshing = false; }
+    }
+    $("login").addEventListener("submit", async event => {
+      event.preventDefault();
+      $("connect").disabled = true;
+      try {
+        await api("/login", { method: "POST", headers: { "X-KickIt-Code": $("code").value.trim() } });
+        $("code").value = "";
+        authenticated = true;
+        viewGeneration++;
+        $("login").hidden = true;
+        $("controls").hidden = false;
+        await refresh();
+      } catch (failure) { error("Could not open panel", failure); }
+      finally { $("connect").disabled = false; }
+    });
+    $("refresh").addEventListener("click", refresh);
+    $("logout").addEventListener("click", async () => {
+      try {
+        await api("/logout", { method: "POST" });
+        authenticated = false;
+        viewGeneration++;
+        $("login").hidden = false; $("controls").hidden = true; $("devices").replaceChildren();
+        closePreview(); $("status").textContent = "Signed out.";
+      } catch (failure) { error("Sign out failed", failure); }
+    });
+    $("closePreview").addEventListener("click", closePreview);
+    $("movie").addEventListener("error", () => {
+      $("status").textContent = "Movie preview failed. The format may not be supported by this browser, or the session expired. Try downloading or sign in again.";
+    });
+    setInterval(() => { if (!acting && !document.hidden) void refresh(); }, 3000);
+  </script>
+</body>
+</html>

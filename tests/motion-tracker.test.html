@@ -22,6 +22,19 @@
       assert(KickitMotion.sample(data.frames, .5).gap, "long gap not detected");
       assert(!KickitMotion.sample(data.frames, 1).gap, "last frame unavailable");
       assert(KickitMotion.frameIndex(data.frames, .12) === 1, "frame lookup incorrect");
+      const recording = (participantId, start, firstFrame, sessionId = "session", clockId = "clock") => ({
+        synchronization: { participantId, sessionId, clockId, startTimeUnixMs: start },
+        frames: [frame(firstFrame, 0), frame(firstFrame + .1, 1)]
+      });
+      const cameras = [recording("a", 100000, 8.1), recording("b", 100000, .05), recording("c", 100000, .3)];
+      const offsets = KickitMotion.synchronizedOffsets(cameras);
+      assert(offsets && Math.abs(offsets[0] - 8.1) < 1e-8 && offsets[1] === .05 && offsets[2] === .3,
+        "shared-session offsets did not preserve delayed first detections");
+      assert(!KickitMotion.synchronizedOffsets([cameras[0]]), "one recording accepted as synchronized");
+      assert(!KickitMotion.synchronizedOffsets([cameras[0], recording("a", 100000, 0)]), "duplicate participant accepted");
+      assert(!KickitMotion.synchronizedOffsets([cameras[0], recording("b", 100000, 0, "other")]), "different session accepted");
+      assert(!KickitMotion.synchronizedOffsets([cameras[0], recording("b", 100000, 0, "session", "other")]), "different clock accepted");
+      assert(!KickitMotion.synchronizedOffsets([cameras[0], recording("b", 101000, 0)]), "different shared start accepted");
       document.querySelector("#result").textContent = "PASS";
     } catch (error) {
       document.querySelector("#result").textContent = `FAIL: ${error.message}`;

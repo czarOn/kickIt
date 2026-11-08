@@ -91,7 +91,7 @@
   const rotate = (x, z, angle) => [Math.cos(angle) * x - Math.sin(angle) * z, Math.sin(angle) * x + Math.cos(angle) * z];
 
   // Per-sample yaw of camera A -> camera B from joints in a sliding window; unwrapped and smoothed.
-  function yawTrack(a, b, lag, fps, windowSeconds = 8, stepSeconds = .5) {
+  function yawTrack(a, b, lag, fps, windowSeconds = 8, stepSeconds = .5, maxGapSeconds = Infinity) {
     const half = Math.round(windowSeconds * fps / 2), step = Math.round(stepSeconds * fps), track = [];
     for (let center = 0; center < b.length; center += step) {
       const pairs = [];
@@ -118,11 +118,12 @@
       return { index: t.index, angle: sum / count, rms: t.rms };
     });
     return (index) => {
-      if (index <= smooth[0].index) return smooth[0].angle;
+      if (index <= smooth[0].index) return smooth[0].index - index <= maxGapSeconds * fps ? smooth[0].angle : null;
       const last = smooth[smooth.length - 1];
-      if (index >= last.index) return last.angle;
+      if (index >= last.index) return index - last.index <= maxGapSeconds * fps ? last.angle : null;
       let k = 0;
       while (smooth[k + 1].index < index) k++;
+      if (smooth[k + 1].index - smooth[k].index > maxGapSeconds * fps) return null;
       const t = (index - smooth[k].index) / (smooth[k + 1].index - smooth[k].index);
       return smooth[k].angle + t * (smooth[k + 1].angle - smooth[k].angle);
     };
@@ -162,8 +163,9 @@
     }
     const variation = lengths.filter((v) => v.length > 50).map((v) => {
       const mean = v.reduce((s, x) => s + x, 0) / v.length;
+      if (mean < 1e-9) return null;
       return Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / v.length) / mean;
-    });
+    }).filter((value) => Number.isFinite(value));
     if (!variation.length) return 1;
     const cv = variation.reduce((s, x) => s + x, 0) / variation.length;
     return 1 / Math.max(.02, cv) ** 2;
@@ -225,5 +227,118 @@
     return { sync, frames, bothFraction: withBoth / frames.length, shiftSeconds: -start / fps, lag, yawAt, fps, trust };
   }
 
-  window.KickitFusion = { resample, estimateYaw, syncOffset, yawTrack, fuseJoint, fuse };
+  function fuseShared(recordings) {
+    if (!window.KickitMotion || recordings.length < 2 || recordings.length > 3 ||
+        recordings.some((recording) => !KickitMotion.validate(recording, { requireWorld: true })))
+      return { frames: null, reason: "invalid" };
+    const offsets = KickitMotion.synchronizedOffsets(recordings);
+    if (!offsets) return { frames: null, reason: "no-sync" };
+    const fps = 20;
+    const ends = recordings.map((recording, i) => offsets[i] +
+      recording.frames[recording.frames.length - 1].timeSeconds - recording.frames[0].timeSeconds);
+    const length = Math.floor(Math.max(...ends) * fps) + 1;
+    const grids = recordings.map((recording, camera) => {
+      const frames = recording.frames;
+      let nearest = 0;
+      return Array.from({ length }, (_, index) => {
+        const time = index / fps - offsets[camera] + frames[0].timeSeconds;
+        if (time < frames[0].timeSeconds || time > frames[frames.length - 1].timeSeconds) return null;
+        while (nearest < frames.length - 1 &&
+               Math.abs(frames[nearest + 1].timeSeconds - time) <= Math.abs(frames[nearest].timeSeconds - time)) nearest++;
+        return Math.abs(frames[nearest].timeSeconds - time) <= 1.5 / fps ? frames[nearest] : null;
+      });
+    });
+    const validHips = (frame) => frame && HIP.every((j) => ok(frame.landmarks[j]) && ok(frame.worldLandmarks[j]));
+    const overlap = grids.map((grid, i) => grid.reduce((sum, frame, time) =>
+      sum + (validHips(frame) ? grids.reduce((count, other, j) => count + (j !== i && validHips(other[time]) ? 1 : 0), 0) : 0), 0));
+    const anchor = overlap.indexOf(Math.max(...overlap));
+    const tracks = grids.map((grid, i) => i === anchor ? null : yawTrack(grids[anchor], grid, 0, fps, 8, .5, 4));
+    if (tracks.some((track, i) => i !== anchor && !track)) return { frames: null, reason: "no-yaw" };
+    const trust = grids.map(reliability), trustScale = Math.max(...trust);
+    const shifts = grids.map((grid, i) => {
+      if (i === anchor) return [0, 0];
+      let x = 0, y = 0, count = 0;
+      grid.forEach((frame, time) => {
+        const reference = grids[anchor][time];
+        if (!validHips(frame) || !validHips(reference)) return;
+        x += mid(reference.landmarks, HIP, "x") - mid(frame.landmarks, HIP, "x");
+        y += mid(reference.landmarks, HIP, "y") - mid(frame.landmarks, HIP, "y");
+        count++;
+      });
+      return count ? [x / count, y / count] : null;
+    });
+    if (shifts.some((shift) => !shift)) return { frames: null, reason: "no-yaw" };
+    const frames = [], counts = Array(recordings.length + 1).fill(0), used = Array(recordings.length).fill(0);
+    for (let time = 0; time < length; time++) {
+      const sources = [];
+      grids.forEach((grid, i) => {
+        const frame = grid[time];
+        if (!validHips(frame)) return;
+        const angle = i === anchor ? 0 : tracks[i](time);
+        if (angle === null) return;
+        const turn = -angle;
+        sources.push({ frame, camera: i, turn, ray: [Math.sin(turn), 0, Math.cos(turn)],
+          trust: trust[i] / trustScale, shift: shifts[i],
+          hips: ["x", "y", "z"].map((axis) => mid(frame.worldLandmarks, HIP, axis)) });
+      });
+      counts[sources.length]++;
+      sources.sort((a, b) => (a.camera === anchor ? -1 : b.camera === anchor ? 1 : a.camera - b.camera));
+      sources.forEach((source) => { used[source.camera]++; });
+      const frame = { timeSeconds: time / fps, landmarks: [], worldLandmarks: [], sourceCount: sources.length, jointSourceCounts: [] };
+      for (let j = 0; j < 33; j++) {
+        const measurements = [], visibleSources = [];
+        for (const source of sources) {
+          const point = source.frame.worldLandmarks[j], image = source.frame.landmarks[j];
+          if (!ok(point) || !ok(image)) continue;
+          const [x, z] = rotate(point.x - source.hips[0], point.z - source.hips[2], source.turn);
+          const visibility = Math.min(point.visibility ?? 1, image.visibility ?? 1);
+          measurements.push({ p: [x, point.y - source.hips[1], z], ray: source.ray, weight: visibility * source.trust });
+          visibleSources.push({ source, image, visibility });
+        }
+        frame.jointSourceCounts.push(measurements.length);
+        if (!measurements.length) {
+          frame.landmarks.push({ x: 0, y: 0, z: 0, visibility: 0 });
+          frame.worldLandmarks.push({ x: 0, y: 0, z: 0, visibility: 0 });
+          continue;
+        }
+        const confidence = Math.max(...visibleSources.map((entry) => entry.visibility));
+        const { image, source } = visibleSources[0];
+        frame.landmarks.push({ x: image.x + source.shift[0], y: image.y + source.shift[1], z: image.z, visibility: confidence });
+        const [x, y, z] = fuseJoint(measurements, 1);
+        frame.worldLandmarks.push({ x, y, z, visibility: confidence });
+      }
+      frames.push(frame);
+    }
+    if (frames.length < 2 || used.some((count) => !count)) return { frames: null, reason: "no-yaw" };
+    return { frames, anchor, fps, counts, used };
+  }
+
+  function sharedRecording(recordings, result) {
+    if (!result.frames || !result.counts || !recordings[result.anchor] || !KickitMotion.synchronizedOffsets(recordings))
+      throw new Error("Cannot export an invalid shared-camera fusion.");
+    const earliest = Math.min(...recordings.map(recording => recording.synchronization.startTimeUnixMs));
+    const markers = recordings.flatMap(recording => KickitMotion.sequenceEvents(recording).map(event => {
+      const shift = (recording.synchronization.startTimeUnixMs - earliest) / 1000;
+      return { ...event, firstTimeSeconds: event.firstTimeSeconds + shift, timeSeconds: event.timeSeconds + shift };
+    }));
+    if (markers.some(event => event.sourceParticipantId !== markers[0].sourceParticipantId ||
+      Math.abs(event.firstTimeSeconds - markers[0].firstTimeSeconds) > .025 ||
+      Math.abs(event.timeSeconds - markers[0].timeSeconds) > .025))
+      throw new Error("Cameras disagree about the double-clap sequence marker. Review the originals.");
+    return {
+      format: "kickit-pose-landmarks", version: 1, model: "Experimental multi-camera MediaPipe landmark fusion",
+      coordinates: { landmarks: "approximate normalized reference-camera image coordinates", worldLandmarks: "estimated hip-relative coordinates in meters" },
+      fusion: { method: "visibility-weighted shared-session yaw-aligned landmarks", framesPerSecond: result.fps,
+        sessionId: recordings[0].synchronization.sessionId, clockId: recordings[0].synchronization.clockId,
+        participantIds: recordings.map((recording) => recording.synchronization.participantId),
+        anchorParticipantId: recordings[result.anchor].synchronization.participantId,
+        sourceCounts: result.counts, sequenceMarkerCameraCount: markers.length,
+        timingConnectionInterrupted: recordings.some((recording) => recording.synchronization.timingConnectionInterrupted),
+        pageHidden: recordings.some((recording) => recording.synchronization.pageHidden) },
+      ...(markers.length ? { sequenceEvents: [markers[0]] } : {}),
+      frames: result.frames
+    };
+  }
+
+  window.KickitFusion = { resample, estimateYaw, syncOffset, yawTrack, fuseJoint, fuse, fuseShared, sharedRecording };
 })();
