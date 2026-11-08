@@ -48,9 +48,13 @@
     </div>
   </details>
   <div class="stages">
-    <section><h2 data-text="teacher">Trener — Twoje nagranie</h2><div class="stage"><canvas id="teacher" width="640" height="480"></canvas></div></section>
+    <section><h2 data-text="teacher">Trener — Twoje nagranie</h2><div class="stage"><canvas id="teacher" width="640" height="480"></canvas><canvas id="teacherRig" width="640" height="480" hidden></canvas></div></section>
     <section><h2 data-text="student">Uczeń — kamera lustrzana</h2><div class="stage"><video id="video" muted autoplay playsinline></video><canvas id="student" width="640" height="480"></canvas></div></section>
   </div>
+  <div class="row"><label><span data-text="avatarView">Widok trenera</span>
+    <select id="avatarView"><option value="rig" selected data-text="fixedRig">Awatar GLB — stałe kości</option><option value="landmarks" data-text="rawPoints">Oryginalne punkty</option></select></label></div>
+  <p data-text="rigHelp">Model ma stałe proporcje, a Twoje nagranie steruje obrotami kości. To nie ruch syntetycznego demo ani skalibrowane 3D. Błędy kierunku z kamery mogą pozostać.</p>
+  <p id="rigStatus" role="status"></p>
   <p id="status" role="status" aria-live="polite"></p>
   <p id="feedback" role="status"></p>
   <p id="matchDiagnostics" role="status"></p>
@@ -81,5 +85,8 @@
 </main>
 <script src="motion-tracker.js"></script><script src="multiview.js"></script>
 <script src="trainer-core.js"></script><script src="trainer-reference.js"></script>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script src="rigged-playback.js"></script><script src="avatar-demo.js"></script>
 <script src="trainer.js"></script>
 </body></html>

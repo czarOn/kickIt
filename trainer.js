@@ -3,6 +3,9 @@ const core = globalThis.KickitTrainer;
 const translations = {
   pl: {
     title: "Trener poomsae — prototyp", playback: "Odtwarzanie nagrań", capture: "Nagrywanie",
+    avatarView: "Widok trenera", fixedRig: "Awatar GLB — stałe kości", rawPoints: "Oryginalne punkty",
+    rigHelp: "Model ma stałe proporcje, a Twoje nagranie steruje obrotami kości. To nie ruch syntetycznego demo ani skalibrowane 3D. Błędy kierunku z kamery mogą pozostać.",
+    rigLoading: "Wczytywanie awatara GLB…", rigError: "Nie udało się uruchomić awatara GLB. Sprawdź WebGL i internet lub wybierz oryginalne punkty.",
     intro: "Bez głosu. Trener pokazuje fragment, czeka na Twoją pozę i przechodzi dalej po 0,9 s podobnej pozy. Ćwicz jak przed lustrem.",
     limits: "To porównanie przybliżonej pozy, nie ocena techniki. Obrót ciała jest usuwany z porównania: kierunek formy, siła, równowaga i cały przebieg ruchu nie są oceniane. Przy zasłoniętych punktach trener czeka. Ćwicz w wolnej przestrzeni; nie wymuszaj pozy mimo bólu.",
     camera: "Włącz kamerę selfie", stopCamera: "Wyłącz kamerę", teacher: "Trener — Twoje nagranie", student: "Uczeń — kamera lustrzana",
@@ -51,6 +54,9 @@ const translations = {
   },
   en: {
     title: "Poomsae coach — prototype", playback: "Recording playback", capture: "Capture",
+    avatarView: "Coach view", fixedRig: "GLB avatar — fixed bones", rawPoints: "Original landmarks",
+    rigHelp: "The model has fixed proportions; your recording drives bone rotations. This is not synthetic demo motion or calibrated 3D. Camera direction errors may remain.",
+    rigLoading: "Loading GLB avatar…", rigError: "Could not start the GLB avatar. Check WebGL and internet or select original landmarks.",
     intro: "No speech. The coach demonstrates a segment, waits for your pose, then advances after a 0.9-second similar-pose hold. Follow as in a mirror.",
     limits: "Approximate pose comparison, not technique assessment. Body facing is removed: form direction, power, balance and the full movement are not assessed. Hidden points make the coach wait. Practice in clear space; never force a painful pose.",
     camera: "Enable selfie camera", stopCamera: "Stop camera", teacher: "Coach — your recording", student: "Student — mirrored camera",
@@ -99,6 +105,9 @@ const translations = {
   },
   ko: {
     title: "품새 코치 — 프로토타입", playback: "기록 재생", capture: "기록",
+    avatarView: "코치 보기", fixedRig: "GLB 아바타 — 고정 뼈", rawPoints: "원래 점",
+    rigHelp: "모델 비율은 고정되며 내 기록으로 뼈를 회전합니다. 합성 시범 동작이나 보정된 3D가 아닙니다. 카메라 방향 오류는 남을 수 있습니다.",
+    rigLoading: "GLB 아바타 로딩…", rigError: "GLB 아바타를 시작하지 못했습니다. WebGL과 인터넷을 확인하거나 원래 점을 선택하세요.",
     intro: "음성 없이 코치가 구간을 보여주고 학생을 기다립니다. 비슷한 자세를 0.9초 유지하면 진행합니다. 거울처럼 따라 하세요.",
     limits: "대략적인 자세 비교이며 기술 평가가 아닙니다. 몸 방향을 제거하므로 품새 방향, 힘, 균형과 전체 동작은 평가하지 않습니다. 점이 가려지면 기다립니다. 안전한 공간에서 연습하고 통증이 있는 자세는 강요하지 마세요.",
     camera: "셀카 카메라 켜기", stopCamera: "카메라 끄기", teacher: "코치 — 내 기록", student: "학생 — 거울 카메라",
@@ -144,6 +153,29 @@ const translations = {
 };
 let language = "pl", lesson = null, model = null, stream = null, busy = false;
 let storageFailed = false;
+let rig = null, rigEngine = null, rigScene = null, rigState = "rigLoading";
+async function loadTeacherRig() {
+  try {
+    if (!globalThis.BABYLON || !globalThis.KickitAvatarDemo || !globalThis.KickitRigged)
+      throw new Error("Rig dependencies unavailable.");
+    rigEngine = new BABYLON.Engine($("teacherRig"), true);
+    rigScene = new BABYLON.Scene(rigEngine);
+    rigScene.useRightHandedSystem = true;
+    rigScene.clearColor = BABYLON.Color4.FromHexString("#1b2937ff");
+    new BABYLON.ArcRotateCamera("coach", Math.PI / 2, Math.PI / 2, 3.5, new BABYLON.Vector3(0, .95, 0), rigScene);
+    new BABYLON.HemisphericLight("coachLight", new BABYLON.Vector3(0, 1, 1), rigScene);
+    const avatar = new KickitRigged.Avatar(rigScene);
+    const bytes = Uint8Array.from(atob(KickitAvatarDemo.glb), c => c.charCodeAt(0));
+    await avatar.load(new File([bytes], "coach.glb", { type: "model/gltf-binary" }));
+    rig = avatar;
+    rigState = "";
+  } catch (failure) {
+    console.error("Coach rig:", failure);
+    rigState = "rigError";
+    rigEngine?.dispose(); rigEngine = null; rigScene = null;
+  }
+  render(performance.now());
+}
 try {
   const saved = localStorage.getItem("kickit-language");
   if (saved && translations[saved]) language = saved;
@@ -233,12 +265,22 @@ function render(now) {
   const teacher = $("teacher"), student = $("student");
   const tc = teacher.getContext("2d"), sc = student.getContext("2d");
   tc.clearRect(0, 0, teacher.width, teacher.height); sc.clearRect(0, 0, student.width, student.height);
+  const useRig = $("avatarView").value === "rig";
+  teacher.hidden = useRig;
+  $("teacherRig").hidden = !useRig;
+  $("rigStatus").textContent = useRig && rigState ? translations[language][rigState] : "";
   if (lesson) {
     const before = lesson.index;
     lesson.tick(now);
     if (before !== lesson.index) renderSteps();
     const pose = preview === null ? core.sample(lesson.recording, lesson.position) : core.sample(originalRecording, preview);
-    drawAvatar(tc, pose, p => ({ x: 320 - p.x * 90, y: 210 + p.y * 90 }), null);
+    if (useRig && rig) {
+      try { rig.renderPose(pose); }
+      catch (failure) {
+        console.error("Coach retargeting:", failure);
+        rig.setVisible(false); rig = null; rigState = "rigError";
+      }
+    } else if (!useRig) drawAvatar(tc, pose, p => ({ x: 320 - p.x * 90, y: 210 + p.y * 90 }), null);
     if (lesson.state === "wait" && waitSince === null) waitSince = now;
     if (lesson.state !== "wait") waitSince = null;
     if (observation && now - lastDetection <= 250) {
@@ -260,6 +302,7 @@ function render(now) {
       }
     }
   }
+  if (useRig && rigScene) rigScene.render();
   for (const id of ["start", "pause", "repeat", "skip", "step", "apply", "split"]) $(id).disabled = !lesson || busy;
   $("camera").disabled = busy || Boolean(stream);
   $("stopCamera").disabled = !stream || busy;
@@ -413,6 +456,8 @@ $("split").addEventListener("click", () => {
     lesson.pause(); lesson.position = segment.start; resetFeedback(); renderSteps();
   } catch (failure) { error("editError", failure); }
 });
+$("avatarView").addEventListener("change", () => { render(performance.now()); rigEngine?.resize(); });
+window.addEventListener("resize", () => rigEngine?.resize());
 $("files").addEventListener("change", async event => {
   const files = Array.from(event.target.files);
   if (!files.length) return;
@@ -441,3 +486,4 @@ try {
 renderLanguage();
 render(performance.now());
 requestAnimationFrame(loop);
+loadTeacherRig();

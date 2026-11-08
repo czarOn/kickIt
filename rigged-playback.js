@@ -92,7 +92,8 @@
           const node = bone.getTransformNode();
           if (node) this.restNodes.set(node, {
             position: node.position.clone(),
-            rotation: (node.rotationQuaternion || BABYLON.Quaternion.FromEulerVector(node.rotation)).clone()
+            rotation: (node.rotationQuaternion || BABYLON.Quaternion.FromEulerVector(node.rotation)).clone(),
+            scale: node.scaling.clone()
           });
         }
       }
@@ -146,6 +147,64 @@
       if (this.animation) return this.animation.frames[this.animation.frames.length - 1].timeSeconds;
       return Math.max(0, ...this.container.animationGroups.map(group =>
         group.to / (group.targetedAnimations[0]?.animation.framePerSecond || 30)));
+    }
+    renderPose(pose) {
+      if (!this.container) throw new Error("Load a rig before retargeting a pose.");
+      if (!pose) { this.setVisible(false); return false; }
+      const names = new Map(Array.from(this.restNodes.keys(), node => [node.name, node]));
+      const get = name => {
+        const node = names.get(`mixamorig:${name}`);
+        if (!node) throw new Error(`Pose retargeting requires the bundled Mixamo rig: ${name}`);
+        return node;
+      };
+      const point = i => {
+        const p = pose[i];
+        if (!p || ![p.x, p.y, p.z].every(Number.isFinite)) throw new Error("Invalid retargeting joint.");
+        return new BABYLON.Vector3(-p.x, -p.y, p.z);
+      };
+      const torso = point(11).add(point(12)).subtract(point(23).add(point(24)));
+      const targets = [["Hips", torso], ["Spine", torso], ["Spine2", torso]];
+      for (const [side, a, b, c, d, e, f] of [
+        ["Left", 11, 13, 15, 23, 25, 27], ["Right", 12, 14, 16, 24, 26, 28]
+      ]) {
+        targets.push([`${side}Arm`, point(b).subtract(point(a))],
+          [`${side}ForeArm`, point(c).subtract(point(b))],
+          [`${side}UpLeg`, point(e).subtract(point(d))],
+          [`${side}Leg`, point(f).subtract(point(e))]);
+      }
+      // Rotate the existing rest rig; never stretch bones to noisy landmark endpoints.
+      for (const [name, direction] of targets) {
+        get(name);
+        if (direction.length() < .000001) throw new Error("Degenerate retargeting bone.");
+      }
+      this.container.animationGroups.forEach(group => group.stop());
+      for (const [node, rest] of this.restNodes) {
+        node.position.copyFrom(rest.position);
+        node.scaling.copyFrom(rest.scale);
+        node.rotationQuaternion = rest.rotation.clone();
+        node.computeWorldMatrix(true);
+      }
+      for (const [name, direction] of targets) {
+        const node = get(name), rest = this.restNodes.get(node);
+        const inverse = node.parent ? node.parent.computeWorldMatrix(true).clone().invert() : BABYLON.Matrix.Identity();
+        const desired = BABYLON.Vector3.TransformNormal(direction, inverse).normalize();
+        const matrix = BABYLON.Matrix.Identity();
+        rest.rotation.toRotationMatrix(matrix);
+        const from = BABYLON.Vector3.TransformNormal(BABYLON.Axis.Y, matrix).normalize();
+        const axis = BABYLON.Vector3.Cross(from, desired);
+        const cosine = Math.max(-1, Math.min(1, BABYLON.Vector3.Dot(from, desired)));
+        let swing = BABYLON.Quaternion.Identity();
+        if (axis.length() > .000001) swing = BABYLON.Quaternion.RotationAxis(axis.normalize(), Math.acos(cosine));
+        else if (cosine < 0) {
+          const perpendicular = BABYLON.Vector3.Cross(from, Math.abs(from.x) < .9 ? BABYLON.Axis.X : BABYLON.Axis.Z);
+          swing = BABYLON.Quaternion.RotationAxis(perpendicular.normalize(), Math.PI);
+        }
+        node.rotationQuaternion = swing.multiply(rest.rotation).normalize();
+        node.computeWorldMatrix(true);
+      }
+      for (const node of this.restNodes.keys()) node.computeWorldMatrix(true);
+      this.setVisible(true);
+      return true;
     }
     render(time) {
       if (!this.container) return false;

@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fixed-bone coach retargeting tests</title>
+<pre id="result">Running...</pre>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script src="../rigged-playback.js"></script>
+<script src="../avatar-demo.js"></script>
+<script>
+(async () => {
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  let engine;
+  try {
+    engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    scene.useRightHandedSystem = true;
+    const avatar = new KickitRigged.Avatar(scene);
+    const bytes = Uint8Array.from(atob(KickitAvatarDemo.glb), c => c.charCodeAt(0));
+    await avatar.load(new File([bytes], "rig.glb", { type: "model/gltf-binary" }));
+    const point = (x, y, z) => ({ x, y, z });
+    const pose = [];
+    Object.entries({
+      11: [-.4, -1, 0], 12: [.4, -1, 0], 13: [-.9, -.8, .3], 14: [.9, -.8, -.3],
+      15: [-1.1, -1.2, .5], 16: [1.1, -1.2, -.5],
+      23: [-.25, 0, 0], 24: [.25, 0, 0], 25: [-.3, .9, .1], 26: [.3, .9, -.1],
+      27: [-.4, 1.8, .3], 28: [.4, 1.8, -.3]
+    }).forEach(([i, coordinates]) => { pose[i] = point(...coordinates); });
+    const edges = [["LeftArm", "LeftForeArm", 11, 13], ["LeftForeArm", "LeftHand", 13, 15],
+      ["RightArm", "RightForeArm", 12, 14], ["RightForeArm", "RightHand", 14, 16],
+      ["LeftUpLeg", "LeftLeg", 23, 25], ["LeftLeg", "LeftFoot", 25, 27],
+      ["RightUpLeg", "RightLeg", 24, 26], ["RightLeg", "RightFoot", 26, 28]];
+    const nodes = new Map(Array.from(avatar.restNodes.keys(), n => [n.name.replace("mixamorig:", ""), n]));
+    const lengths = edges.map(([, child]) => avatar.restNodes.get(nodes.get(child)).position.length());
+    for (let frame = 0; frame < 40; frame++) {
+      const varied = pose.map(p => point(p.x * (frame + 1), p.y * (frame + 1), p.z * (frame + 1)));
+      if (frame % 2) {
+        varied[13] = point(varied[11].x, varied[11].y - 5, varied[11].z);
+        varied[15] = point(varied[13].x, varied[13].y - 5, varied[13].z);
+      }
+      assert(avatar.renderPose(varied), "Visible pose rejected");
+      edges.forEach(([parent, child, a, b], i) => {
+        const n = nodes.get(parent), end = nodes.get(child);
+        const delta = end.getAbsolutePosition().subtract(n.getAbsolutePosition());
+        const desired = new BABYLON.Vector3(-(varied[b].x - varied[a].x),
+          -(varied[b].y - varied[a].y), varied[b].z - varied[a].z).normalize();
+        assert(Math.abs(delta.length() - lengths[i]) < 1e-6, `Bone stretched: ${parent}`);
+        assert(BABYLON.Vector3.Dot(delta.normalize(), desired) > .999999, `Wrong direction: ${parent}`);
+      });
+      for (const [n, rest] of avatar.restNodes) {
+        assert(BABYLON.Vector3.Distance(n.position, rest.position) < 1e-8, "Rest translation changed");
+        assert(BABYLON.Vector3.Distance(n.scaling, rest.scale) < 1e-8, "Rest scale changed");
+        assert(Math.abs(n.rotationQuaternion.length() - 1) < 1e-6, "Invalid quaternion");
+      }
+    }
+    assert(!avatar.renderPose(null), "Tracking gap rendered");
+    assert(avatar.container.rootNodes.every(n => !n.isEnabled()), "Gap did not hide avatar");
+    assert(avatar.renderPose(pose), "Recovery failed");
+    const invalid = pose.slice(); invalid[13] = pose[11];
+    let rejected = false;
+    try { avatar.renderPose(invalid); } catch { rejected = true; }
+    assert(rejected, "Zero-length direction accepted");
+    assert(avatar.animation === null, "Synthetic motion enabled");
+    document.getElementById("result").textContent = "PASS: fixed lengths, directions, rest transforms, antiparallel rotation, gaps and recovery";
+  } catch (failure) {
+    document.getElementById("result").textContent = `FAIL: ${failure.message}`;
+    throw failure;
+  } finally { engine?.dispose(); }
+})();
+</script>
